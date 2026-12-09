@@ -11,16 +11,16 @@ so a new message reads like the old ones and no color stands for two kinds:
 - lime: the width of a table, its count of columns
 - sky: a name of a column, host, network, extra, release or tag; several through `fmt_list`
 - violet: a branch; gold: a commit; cyan: a tool
-- green: a new file; salmon: a deleted one; grey: a changed one, the ground and notes
-- cream: a handle through `fmt_id`
+- cream: a handle through `fmt_id`; grey: the ground and notes
 
-Two things keep colors of their own: a command through `fmt_cmd`, `xn` gold in it,
-and the drawing of `xn tree`, which shows a folder as a console does.
+Three things keep colors of their own: a command through `fmt_cmd`, `xn` gold in it,
+the drawing of `xn tree`, which shows a folder as a console does,
+and the list of `xn commit`: a path plain, then `new` cream, `changed` grey or `deleted` salmon.
 """
 
 from ..colors import Color as c, fmt_count
 
-CHANGES = {"new": c.GREEN, "changed": c.GREY, "deleted": c.SALMON}
+CHANGES = {"new": c.CREAM, "changed": c.GREY, "deleted": c.SALMON}
 
 # The roles `xaeian.colors` leaves to `xn`
 def fmt_change(word:str) -> str: return f"{CHANGES[word]}{word}{c.END}"

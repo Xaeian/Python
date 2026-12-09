@@ -781,3 +781,4 @@ def each_role_keeps_its_color():
   assert palette.fmt_tool("gh") == f"{c.CYAN}gh{c.END}"
   assert palette.fmt_value("12.3MB") == f"{c.BLUE}12.3MB{c.END}"
   assert palette.fmt_columns(2) == f"{c.LIME}2{c.END} columns"
+  assert palette.fmt_change("new") == f"{c.CREAM}new{c.END}"

@@ -139,7 +139,7 @@ def commit(message:str) -> None:
   staged = [path for status, path in out if status[0] not in " ?"]
   if staged: unstage(staged)
   entries = [entry for entry in entries if entry not in out]
-  for status, path in entries: p.dot(f"{fmt_path(path)} {fmt_change(label(status))}")
+  for status, path in entries: p.dot(f"{path} {fmt_change(label(status))}")
   # Exactly the paths checked: a file that appeared since stays out, one gone since is skipped,
   # as a lock file of an editor comes and goes, and one missing path fails `git add` whole.
   # A staged path is in already, and a staged removal is no path `git add` can match.
