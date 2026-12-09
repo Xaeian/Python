@@ -67,11 +67,16 @@ A branch tracking no remote one keeps the commit here.
 The commit is signed when git signs commits anyway (`commit.gpgsign`).
 With nothing changed, commits waiting on a tracking branch go out.
 
-Refused before anything is staged:
+Left out of the commit, each with a tip, while the rest goes in:
 
 - a secret by its name: `.env*` but `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`
 - a file over 5MB
-- a merge, rebase, cherry-pick or revert in progress, or an unmerged path
+- a repository of its own, which goes in as a submodule
+
+A removal always goes in, since taking a secret out is the fix.
+
+Refused before anything is staged: a merge, rebase, cherry-pick or revert in progress, or an unmerged path.
+A tracked file goes in as any change does, even when `.gitignore` names its path.
 
 Requires `gh`, logged in: git takes its github.com credentials from it.
 

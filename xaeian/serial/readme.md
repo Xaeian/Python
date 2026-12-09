@@ -144,6 +144,8 @@ with Shell("/dev/ttyUSB0") as sh:
   sh.boot_info()      # {"boot": 1, "app": 0x08002000, ..., "result": "installed", "rdp": 1}
   sh.boot("app.bin")  # path or bytes of the `.bin` or `.hex`; the device resets to install it
   sh.boot("app.hex")  # a `.hex` is cut at the slot, so a full image with the bootloader works too
+  # An encrypted `.bin` of `make dist CIPHER=` goes as it is, `cipher` the command handing the key
+  sh.boot("app.bin", cipher="cipher")
 
   # Non-standard via exec
   sh.exec("alarm 1 set everyday 06:00:00")
@@ -163,4 +165,16 @@ convert_value("3.14")   # 3.14
 convert_value("hello")  # "hello"
 convert_value("null")   # None
 convert_value(None)     # None
+```
+
+What `boot` sends, read without a device:
+
+```py
+from xaeian import FILE
+from xaeian.serial import boot_image
+
+image = boot_image(FILE.load("app.bin", binary=True))
+image.crc        # `crc32_iso` of the plain bytes
+image.signature  # off the trailer, an Ed25519 one, `None` in an unsigned build
+image.encrypted  # `True` for a `.bin` of `make dist CIPHER=`
 ```

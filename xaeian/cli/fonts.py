@@ -15,8 +15,9 @@ from typing import Any
 from ..extras import MissingExtra
 from ..files import PATH, DIR, FILE
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path, fmt_count
-from .args import make_parser, add_help
+from ..colors import grey, fmt_cmd, fmt_count, fmt_path
+from .args import make_parser, add_help, missing
+from .palette import fmt_name
 
 p = Print()
 
@@ -311,13 +312,13 @@ def rename_fonts(
   if mode not in ("web", "system"):
     raise ValueError(f"mode must be 'web' or 'system', got {mode!r}")
   if mode == "system" and css:
-    p.wrn(f"--css ignored in {c.ORANGE}system{c.END} mode")
+    p.wrn(f"Flag {fmt_cmd('--css')} ignored in {fmt_name('system')} mode")
     css = None
   if meta:
     try:
       import fontTools # noqa: F401
     except ModuleNotFoundError as e:
-      raise MissingExtra("meta needs fontTools: pip install fonttools") from e
+      raise MissingExtra("Install with: pip install fonttools") from e
   root = PATH.resolve(root)
   if not DIR.exists(root): raise FileNotFoundError(f"Directory not found: {root}")
   files = sorted(
@@ -325,7 +326,7 @@ def rename_fonts(
     if PATH.ext(f).lower() in FONT_EXTS
   )
   if not files:
-    p.wrn(f"No font files in {fmt_path(root, c.ORANGE)}")
+    p.wrn(f"No font files in {fmt_path(root)}")
     return []
   results = []
   taken: dict[str, str] = {} # `new_name` → original name
@@ -336,35 +337,35 @@ def rename_fonts(
     stem = PATH.stem(name)
     parsed = _parse_filename(stem)
     if parsed is None:
-      p.dot(grey(f"SKIP {name}"))
+      p.dot(f"{fmt_path(name)} {grey('(skipped, name not read)')}")
       continue
     family, weight, italic = parsed
     new_name = _build_target(family, weight, italic, ext, mode)
     if new_name is None:
       n_skip_var += 1
-      p.dot(grey(f"VARIABLE {name} (skipped in system mode)"))
+      p.dot(f"{fmt_path(name)} {grey('(skipped, a variable font in system mode)')}")
       continue
     if new_name in taken:
-      p.wrn(f"DUPE {fmt_path(name, c.ORANGE)} → {new_name} "
-        f"{grey(f'(kept {taken[new_name]})')}")
+      p.wrn(f"Skipped {fmt_path(name)}: {fmt_path(taken[new_name])} already takes "
+        f"{fmt_path(new_name)}")
       continue
     old_path = root + "/" + name
     new_path = root + "/" + new_name
     # `samefile` keeps case-only renames working on a case-insensitive FS
     if name != new_name and FILE.exists(new_path) and not os.path.samefile(old_path, new_path):
-      p.wrn(f"COLLISION {fmt_path(new_name, c.ORANGE)} exists, skipping {name}")
+      p.wrn(f"Skipped {fmt_path(name)}: {fmt_path(new_name)} exists")
       continue
     if name == new_name:
       n_ok += 1
     else:
-      p.dot(f"{name} → {fmt_path(new_name, c.CYAN)}")
+      p.dot(f"{fmt_path(name)} → {fmt_path(new_name)}")
       if not dry_run:
         os.rename(old_path, new_path)
     if meta and not dry_run:
       try:
         _rewrite_metadata(new_path, family, weight, italic)
       except Exception as e:
-        p.wrn(f"META {fmt_path(new_name, c.ORANGE)} | {e}")
+        p.wrn(f"Metadata of {fmt_path(new_name)} not rewritten | {e}")
     taken[new_name] = name
     slug = _family_to_slug(family)
     results.append({
@@ -372,9 +373,9 @@ def rename_fonts(
       "italic": italic, "filename": new_name, "ext": ext,
     })
   if n_ok:
-    p.inf(grey(f"{n_ok} already named correctly"))
+    p.inf(f"Already named right: {fmt_count(n_ok, 'font')}")
   if n_skip_var:
-    p.inf(grey(f"{n_skip_var} variable fonts skipped (system mode)"))
+    p.inf(f"Skipped as variable in system mode: {fmt_count(n_skip_var, 'font')}")
   if css:
     _generate_css(root, css, results, dry_run)
   return results
@@ -382,7 +383,7 @@ def rename_fonts(
 def _generate_css(font_dir:str, css_path:str, results:list[dict], dry_run:bool):
   """One `@font-face` per family+weight+italic, format variants collapsed into one src list."""
   if not results:
-    p.wrn(f"No fonts to write CSS for, skipping {fmt_path(css_path, c.ORANGE)}")
+    p.wrn(f"No fonts to write CSS for, {fmt_path(css_path)} skipped")
     return
   css_path = PATH.resolve(css_path)
   rel = os.path.relpath(font_dir, PATH.dirname(css_path)).replace("\\", "/")
@@ -423,7 +424,7 @@ def _generate_css(font_dir:str, css_path:str, results:list[dict], dry_run:bool):
   else:
     DIR.ensure(css_path, is_file=True)
     FILE.save(css_path, content)
-    p.ok(f"CSS → {fmt_path(css_path, c.TEAL)} {grey(f'({len(blocks)} faces)')}")
+    p.inf(f"Saved {fmt_path(css_path)}: {fmt_count(len(blocks), 'face')}")
 
 #---------------------------------------------------------------------------------------------- CLI
 
@@ -451,25 +452,26 @@ def main() -> None:
   args = parser.parse_args()
   root = PATH.resolve(args.root)
   if not DIR.exists(root):
-    p.err(f"Directory {fmt_path(root, c.ORANGE)} not found")
+    p.err(f"Directory {fmt_path(root)} not found")
     sys.exit(1)
-  flags = []
-  if args.dry_run: flags.append(grey("dry run"))
-  if args.meta: flags.append(grey("meta"))
-  flag_str = f" ({', '.join(flags)})" if flags else ""
-  p.inf(f"Scanning {fmt_path(root, c.ORANGE)} mode={c.CYAN}{args.mode}{c.END}{flag_str}")
+  notes = [f"{args.mode} layout"]
+  if args.dry_run: notes.append("dry run")
+  if args.meta: notes.append("metadata")
+  p.run(f"Rename fonts in {fmt_path(root)} {grey('(' + ', '.join(notes) + ')')}")
   try:
     results = rename_fonts(
       root, css=args.css, dry_run=args.dry_run,
       mode=args.mode, meta=args.meta,
     )
+  except MissingExtra as e:
+    missing(e)
   except Exception as e:
     p.err(f"Rename failed | {e}")
     sys.exit(1)
   if results:
     families = set(r["family"] for r in results)
-    p.ok(f"Processed {fmt_count(len(results), 'font', color=c.TEAL)} "
-      f"({fmt_count(len(families), 'family', 'families', c.CYAN)})")
+    p.ok(f"Processed {fmt_count(len(results), 'font')}, "
+      f"{fmt_count(len(families), 'family', 'families')}")
 
 if __name__ == "__main__":
   main()

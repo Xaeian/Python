@@ -12,10 +12,11 @@ __extras__ = ("serial", ["pyserial"])
 
 from .port import SerialPort, serial_scan
 from .rec import Recorder, MultiRecorder
-from .sh import Shell, convert_value, ihex_to_bin
+from .sh import Shell, BootImage, convert_value, ihex_to_bin, boot_image
 
 __all__ = [
   "SerialPort", "serial_scan",
   "Recorder", "MultiRecorder",
   "Shell", "convert_value", "ihex_to_bin",
+  "BootImage", "boot_image",
 ]

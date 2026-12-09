@@ -18,7 +18,10 @@ Example:
 """
 
 class MissingExtra(ImportError):
-  """An optional dependency is missing; the message names the install command."""
+  """
+  An optional dependency is missing; the message reads `Install with: <command>`.
+  `xn` shows that command as the tip of its error, so the form stays exact.
+  """
 
 def absent(err:ModuleNotFoundError, *packages:str) -> bool:
   """

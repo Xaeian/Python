@@ -2,12 +2,14 @@
 
 """`xn min`: compress PDFs and images."""
 
-import sys
+import os, sys
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path
+from ..colors import grey, fmt_count, fmt_path
+from ..extras import MissingExtra
 from ..files import PATH
 from ..media.min import compress
-from .args import make_parser, add_help
+from .args import make_parser, add_help, missing
+from .palette import fmt_name, fmt_value
 
 p = Print()
 
@@ -60,32 +62,36 @@ def main() -> None:
       recursive=not args.no_recursive,
     )
   except FileNotFoundError:
-    p.err(f"File {fmt_path(name, c.ORANGE)} not found")
+    p.err(f"File {fmt_path(args.src)} not found")
     sys.exit(1)
+  except MissingExtra as e:
+    missing(e)
   except ValueError:
-    p.err(f"Format {c.BLUE}{ext}{c.END} not supported "
+    p.err(f"Format {fmt_name(ext)} not supported "
       f"{grey('(PDF, image, or directory expected)')}")
     sys.exit(1)
   except Exception as e:
-    p.err(f"Failed to compress {fmt_path(name, c.ORANGE)} | {e}")
+    p.err(f"Failed to compress {fmt_path(args.src)} | {e}")
     sys.exit(1)
   if not result:
-    p.wrn(f"Nothing compressed in {fmt_path(name, c.ORANGE)}")
+    p.wrn(f"Nothing compressed in {fmt_path(args.src)}")
     sys.exit(0)
-  total_orig, total_new = 0, 0
-  for r in result:
-    src_name = PATH.basename(r["src"])
-    dst_name = PATH.basename(r["dst"])
-    ratio = (r["new_kB"] / r["orig_kB"] * 100) if r["orig_kB"] else 0
-    p.ok(f"{fmt_path(src_name, c.ORANGE)} → {fmt_path(dst_name)} "
-      f"{c.CYAN}{r['orig_kB']:.0f}{c.END}→{c.CYAN}{r['new_kB']:.0f}{c.END}kB "
-      f"{grey(f'({ratio:.0f}%)')}")
-    total_orig += r["orig_kB"]
-    total_new += r["new_kB"]
-  if len(result) > 1:
-    total_ratio = (total_new / total_orig * 100) if total_orig else 0
-    p.inf(f"Total: {c.CYAN}{total_orig:.0f}{c.END} → {c.CYAN}{total_new:.0f}{c.END}kB "
-      f"{grey(f'({total_ratio:.0f}%, {len(result)} files)')}")
+  # A folder lists each file from the folder its files share and names the copies' folder once.
+  # One file names its copy.
+  if os.path.isdir(args.src):
+    base = os.path.commonpath([os.path.dirname(r["src"]) for r in result])
+    for r in result:
+      ratio = (r["new_kB"] / r["orig_kB"] * 100) if r["orig_kB"] else 0
+      sizes = f"{r['orig_kB']:.0f}→{r['new_kB']:.0f}kB"
+      p.dot(f"{fmt_path(os.path.relpath(r['src'], base))} {fmt_value(sizes)} "
+        f"{grey(f'({ratio:.0f}%)')}")
+    into = os.path.commonpath([os.path.dirname(r["dst"]) for r in result]) + "/"
+  else:
+    into = result[0]["dst"]
+  orig, new = sum(r["orig_kB"] for r in result), sum(r["new_kB"] for r in result)
+  ratio = (new / orig * 100) if orig else 0
+  p.ok(f"Compressed {fmt_count(len(result), 'file')} into {fmt_path(into)}, "
+    f"{fmt_value(f'{orig:.0f}→{new:.0f}kB')} {grey(f'({ratio:.0f}%)')}")
 
 if __name__ == "__main__":
   main()

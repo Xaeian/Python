@@ -1,5 +1,13 @@
 # Changes `xaeian`
 
+## `1.2.4` Logs
+
+- `cli`: one palette, every message opens with a word
+- Fix: `xn commit` commits the rest when a secret, a file over 5MB or a repository stays out
+- Fix: `xn commit` takes a tracked file under a path `.gitignore` names
+- `serial`: `Shell.boot` installs an encrypted image through `cipher`, `boot_image` reads one
+- Fix: `cmd.which` spells a file name as its folder does
+
 ## `1.2.3` Fixes
 
 - Fix: `xn release` waits for CI only with a push workflow

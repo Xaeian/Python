@@ -4,10 +4,10 @@
 
 import os, sys
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path
-from ..files import PATH
-from ..media.ico import img_to_ico, pick_sizes, source_side
-from .args import make_parser, add_help
+from ..colors import grey, fmt_path
+from ..extras import MissingExtra
+from .args import make_parser, add_help, missing
+from .palette import fmt_name, fmt_value
 
 p = Print()
 
@@ -34,36 +34,37 @@ def main() -> None:
     help="Allow upscaling beyond source size")
   add_help(parser)
   args = parser.parse_args()
-  name = PATH.basename(args.src)
+  try:
+    from ..media.ico import img_to_ico, pick_sizes, source_side
+  except MissingExtra as e:
+    missing(e)
   sizes = None
   if args.sizes:
     try:
       sizes = [int(s.strip()) for s in args.sizes.split(",")]
     except ValueError:
-      p.err(f"Invalid sizes {c.BLUE}{args.sizes}{c.END} "
+      p.err(f"Invalid sizes {fmt_name(args.sizes)} "
         f"{grey('(expected comma-separated integers)')}")
       sys.exit(1)
   try:
     result = img_to_ico(args.src, args.dst, sizes, args.fit, args.upscale)
   except FileNotFoundError:
-    p.err(f"File {fmt_path(name, c.ORANGE)} not found")
+    p.err(f"File {fmt_path(args.src)} not found")
     sys.exit(1)
   except ValueError as e:
-    p.err(f"Cannot process {fmt_path(name, c.ORANGE)} | {e}")
+    p.err(f"Cannot process {fmt_path(args.src)} | {e}")
     sys.exit(1)
   except Exception as e:
-    p.err(f"Failed to convert {fmt_path(name, c.ORANGE)} | {e}")
+    p.err(f"Failed to convert {fmt_path(args.src)} | {e}")
     sys.exit(1)
-  out_name = PATH.basename(result)
   src_w, src_h, side = source_side(args.src, args.fit)
   icon_sizes = pick_sizes(side, sizes, args.upscale)
-  sizes_str = grey(",").join(f"{c.CYAN}{s}{c.END}" for s in icon_sizes)
+  sizes_str = ", ".join(fmt_value(f"{s}px") for s in icon_sizes)
   file_kB = os.path.getsize(result) / 1024
-  p.ok(f"Converted {fmt_path(name, c.ORANGE)} → {fmt_path(out_name)} "
+  p.ok(f"Converted {fmt_path(args.src)} → {fmt_path(result)} "
     f"{grey(f'({file_kB:.1f}kB)')}")
-  p.gap(f"Source: {c.CYAN}{src_w}{c.END}×{c.CYAN}{src_h}{c.END}px, "
-    f"fit: {c.BLUE}{args.fit}{c.END}, "
-    f"sizes: [{sizes_str}]")
+  p.gap(f"Source: {fmt_value(f'{src_w}×{src_h}px')}, fit: {fmt_name(args.fit)}, "
+    f"sizes: {sizes_str}")
 
 if __name__ == "__main__":
   main()

@@ -11,8 +11,9 @@ import os, sys, re, subprocess, platform
 from typing import Any
 from ..files import JSON
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path, fmt_count
+from ..colors import grey, fmt_count, fmt_path
 from .args import make_parser, add_help
+from .palette import fmt_name
 
 p = Print()
 
@@ -117,10 +118,10 @@ def main() -> None:
   args = parser.parse_args()
   system = platform.system()
   if system not in ("Windows", "Linux"):
-    p.err(f"Platform {c.BLUE}{system}{c.END} not supported "
+    p.err(f"Platform {fmt_name(system)} not supported "
       f"{grey('(Windows or Linux required)')}")
     sys.exit(1)
-  p.inf(f"Scanning Wi-Fi profiles {grey(f'({system})')}...")
+  p.run(f"Scan Wi-Fi profiles {grey(f'({system})')}")
   try:
     networks = wifi_passwords()
   except Exception as e:
@@ -129,22 +130,14 @@ def main() -> None:
   if not networks:
     p.wrn("No saved Wi-Fi networks found")
   else:
-    has_pw = sum(1 for n in networks if n["password"])
-    no_pw = len(networks) - has_pw
-    opened = f", {grey(f'{no_pw} open')}" if no_pw else ""
-    p.ok(f"Found {fmt_count(len(networks), 'network', color=c.TEAL)} "
-      f"({c.CYAN}{has_pw}{c.END} with password{opened})")
-    max_ssid = max(len(n["ssid"]) for n in networks)
     for n in networks:
-      ssid = n["ssid"].ljust(max_ssid)
-      if n["password"]:
-        p.dot(f"{c.CREAM}{ssid}{c.END}  {n['password']}")
-      else:
-        p.dot(grey(f"{ssid}  (open)"))
+      p.dot(f"{fmt_name(n['ssid'])} {n['password'] or grey('(open)')}")
+    has_pw = sum(1 for n in networks if n["password"])
+    p.ok(f"Found {fmt_count(len(networks), 'network')}, {fmt_count(has_pw, 'password')}")
   if args.output:
     JSON.save_pretty(args.output, networks)
     os.chmod(args.output, 0o600) # POSIX only: on Windows the directory ACL is the protection
-    p.ok(f"Saved {fmt_path(args.output, c.TEAL)}")
+    p.ok(f"Saved {fmt_path(args.output)}")
     p.wrn("The file holds passwords in plain text")
 
 if __name__ == "__main__":

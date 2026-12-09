@@ -36,11 +36,25 @@ def exists(cmd:str) -> bool:
   """Check if command is available on PATH."""
   return shutil.which(cmd) is not None
 
+def _on_disk(path:str) -> str:
+  """
+  `path` with its file name as its folder lists it.
+  On Windows `shutil.which` adds the extension as PATHEXT writes it,
+  so `trax.cmd` comes back as `trax.CMD`.
+  """
+  if sys.platform != "win32": return path
+  folder, name = os.path.split(path)
+  try: names = os.listdir(folder)
+  except OSError: return path
+  for each in names:
+    if each.lower() == name.lower(): return os.path.join(folder, each)
+  return path
+
 def which(*cmds:str) -> str|None:
-  """Full path of the first candidate found on PATH."""
+  """Full path of the first candidate found on PATH, its file name spelled as on disk."""
   for cmd in cmds:
     path = shutil.which(cmd)
-    if path: return path
+    if path: return _on_disk(path)
   return None
 
 #------------------------------------------------------------------------------------------ Execute

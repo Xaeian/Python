@@ -4,10 +4,12 @@
 
 import sys, math
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path, fmt_count
+from ..colors import grey, fmt_count, fmt_list, fmt_cmd, fmt_path
+from ..extras import MissingExtra
 from ..files import PATH, FILE, CSV
 from ..xstring import ensure_suffix
-from .args import make_parser, add_help
+from .args import make_parser, add_help, missing
+from .palette import fmt_columns, fmt_name
 
 p = Print()
 
@@ -62,53 +64,53 @@ def main() -> None:
   args = parser.parse_args()
   try:
     from ..plot import Plot
-  except ImportError as e:
-    p.err(f"{e}")
-    sys.exit(1)
+  except MissingExtra as e:
+    missing(e)
   path = ensure_suffix(args.src, ".csv")
-  name = PATH.basename(path)
   if not FILE.exists(path):
-    p.err(f"File {fmt_path(name, c.ORANGE)} not found")
+    p.err(f"File {fmt_path(path)} not found")
     sys.exit(1)
+  p.run(f"Plot {fmt_path(path)}")
   delimiter = _delimiter(path)
   # A comma that is not the delimiter is a decimal point: Excel writes `3,14` between `;`
   decimal = "." if delimiter == "," else ","
   try:
     table = CSV.load_vectors(path, delimiter=delimiter)
   except Exception as e:
-    p.err(f"Failed to read {fmt_path(name, c.ORANGE)} | {e}")
+    p.err(f"Failed to read {fmt_path(path)} | {e}")
     sys.exit(1)
   if not table:
-    p.err(f"No rows in {fmt_path(name, c.ORANGE)}")
+    p.err(f"No rows in {fmt_path(path)}")
     sys.exit(1)
   x = args.x or next(iter(table))
   names = [col.strip() for col in args.columns.split(",")] if args.columns else list(table)
   unknown = [col for col in [x, *names] if col not in table]
   if unknown:
-    p.err(f"No column {c.BLUE}{', '.join(unknown)}{c.END} in {fmt_path(name, c.ORANGE)}")
-    p.gap(f"Columns: {', '.join(table)}")
+    p.err(f"No column {fmt_list(unknown)} in {fmt_path(path)}")
+    p.gap(f"Columns: {fmt_list(table)}")
     sys.exit(1)
   # Numbers first: numpy reads a column of plain integers as years
   xs, _ = _numbers(table[x], decimal)
   if all(math.isnan(v) for v in xs): xs = _times(table[x])
   if xs is None:
-    p.err(f"Column {c.BLUE}{x}{c.END} holds neither numbers nor ISO times, pick another with -x")
+    p.err(f"Column {fmt_name(x)} holds neither numbers nor ISO times")
+    p.tip(f"Pick another for the x axis: {fmt_cmd(f'xn plot {args.src} -x <name>')}")
     sys.exit(1)
   data = {x: xs}
   for col in names:
     if col == x: continue
     values, bad = _numbers(table[col], decimal)
     if all(math.isnan(v) for v in values):
-      p.wrn(f"Skipped {c.BLUE}{col}{c.END} {grey('(no numbers)')}")
+      p.wrn(f"Column {fmt_name(col)} skipped {grey('(no numbers)')}")
       continue
-    if bad: p.wrn(f"{c.BLUE}{col}{c.END}: {c.CYAN}{bad}{c.END} cells not numbers, left as gaps")
+    if bad: p.wrn(f"Column {fmt_name(col)}: {fmt_count(bad, 'cell')} not numbers, left as gaps")
     data[col] = values
   if len(data) < 2:
-    p.err(f"Nothing to plot in {fmt_path(name, c.ORANGE)}")
+    p.err(f"Nothing to plot in {fmt_path(path)}")
     sys.exit(1)
-  plot = Plot(theme="dark" if args.dark else "clean").columns(data, x=x).title(name)
-  p.inf(f"{fmt_path(name, c.ORANGE)}: {fmt_count(len(data) - 1, 'column', color=c.CYAN)}, "
-    f"{fmt_count(len(xs), 'row', color=c.CYAN)} against {c.BLUE}{x}{c.END}")
+  plot = Plot(theme="dark" if args.dark else "clean").columns(data, x=x).title(PATH.basename(path))
+  p.inf(f"Plotted {fmt_columns(len(data) - 1)} of {fmt_count(len(xs), 'row')} "
+    f"against {fmt_name(x)}")
   if not args.dst:
     plot.show()
     return
@@ -117,7 +119,7 @@ def main() -> None:
   except Exception as e:
     p.err(f"Failed to save {fmt_path(args.dst)} | {e}")
     sys.exit(1)
-  p.ok(f"Plotted {fmt_path(name, c.ORANGE)} → {fmt_path(PATH.basename(args.dst))}")
+  p.ok(f"Saved {fmt_path(args.dst)}")
 
 if __name__ == "__main__":
   main()

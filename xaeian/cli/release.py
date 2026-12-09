@@ -16,11 +16,11 @@ import argparse, hashlib, json, re, sys, tomllib
 from dataclasses import dataclass
 from .. import __version__
 from ..log import Print
-from ..colors import fmt_cmd
+from ..colors import fmt_cmd, fmt_path
 from . import _git
 from .args import make_parser, add_help
 from ._git import CommandError, git, gh, sha, tree, branch, config, fail, github
-from ._git import fmt_branch, fmt_release, fmt_sha, fmt_file
+from .palette import fmt_branch, fmt_name, fmt_sha
 
 p = Print()
 
@@ -75,7 +75,7 @@ def read_note(path:str) -> str:
   try:
     with open(path, encoding="utf-8") as f: return f.read().strip()
   except OSError as e:
-    fail(f"Cannot read note {fmt_file(path)} | {e}")
+    fail(f"Cannot read note {fmt_path(path)} | {e}")
 
 def release_name(given:str|None) -> str:
   """`Xaeian` of previous release `Xaeian 1.1.1`; `--name` gives it the first time."""
@@ -106,10 +106,10 @@ def check_pure(base:str, commit:str, source:str, target:str) -> None:
   try:
     fork = git("merge-base", base, commit)
   except CommandError:
-    fail(f"{fmt_branch(target)} and {fmt_branch(source)} share no history")
+    fail(f"Branches {fmt_branch(target)} and {fmt_branch(source)} share no history")
   if tree(fork) != tree(base):
     merge = fmt_cmd(f"git merge origin/{target}")
-    fail(f"{fmt_branch(target)} has changes {fmt_branch(source)} lacks",
+    fail(f"Branch {fmt_branch(target)} has changes {fmt_branch(source)} lacks",
       f"Merge them into {fmt_branch(source)} first: {merge}")
 
 def check_tag(tag:str, version:str, commit:str) -> str:
@@ -128,15 +128,15 @@ def check_tag(tag:str, version:str, commit:str) -> str:
     if m: tags[tuple(int(n) for n in m.groups())] = (name, at)
   done = [name for name, at in tags.values() if at == commit]
   if done:
-    fail(f"Nothing to release: {fmt_sha(commit)} already released as {fmt_release(done[0])}")
+    fail(f"Nothing to release: {fmt_sha(commit)} already released as {fmt_name(done[0])}")
   want = tuple(int(n) for n in version.split("."))
-  if want in tags: fail(f"Tag {fmt_release(tags[want][0])} already exists on origin")
+  if want in tags: fail(f"Tag {fmt_name(tags[want][0])} already exists on origin")
   if tags and want < max(tags):
-    last = fmt_release(tags[max(tags)][0])
-    fail(f"Version {fmt_release(version)} lower than last release {last}")
+    last = fmt_name(tags[max(tags)][0])
+    fail(f"Version {fmt_name(version)} lower than last release {last}")
   if sha(f"refs/tags/{tag}"):
     drop = fmt_cmd(f"git tag -d {tag}")
-    fail(f"Tag {fmt_release(tag)} exists locally but not on origin",
+    fail(f"Tag {fmt_name(tag)} exists locally but not on origin",
       f"Remove it with: {drop}")
   return tags[max(tags)][1] if tags else ""
 
@@ -160,13 +160,13 @@ def changelog(name:str, lines:list[str]) -> tuple[str, str, str]:
   for i, line in enumerate(lines):
     m = HEADING.fullmatch(line)
     if m: heads.append((i, len(m.group(1)), m.group(2).strip()))
-  if not heads: fail(f"{fmt_file(name)} has no version entry")
+  if not heads: fail(f"File {fmt_path(name)} has no version entry")
   start, level, head = heads[0]
   m = ENTRY.match(head)
-  if not m: fail(f'{fmt_file(name)} starts with "{head}", not a version')
+  if not m: fail(f'File {fmt_path(name)} starts with "{head}", not a version')
   end = next((i for i, depth, _ in heads[1:] if depth <= level), len(lines))
   items = "\n".join(lines[start + 1:end]).strip()
-  if not items: fail(f"{fmt_file(name)} entry {fmt_release(m.group(1))} is empty")
+  if not items: fail(f"Entry {fmt_name(m.group(1))} of {fmt_path(name)} is empty")
   return m.group(1), m.group(2).strip(), items
 
 def code_version(commit:str) -> str|None:
@@ -241,7 +241,8 @@ def prepare(args:argparse.Namespace) -> Release:
     git("fetch", "--prune", "--no-tags", "origin")
   except CommandError as e:
     fail(f"Fetch from origin failed | {e}")
-  commit = sha(f"origin/{source}") or fail(f"{fmt_branch(source)} is not on origin: push it first")
+  commit = sha(f"origin/{source}")
+  if not commit: fail(f"Branch {fmt_branch(source)} is not on origin: push it first")
   if sha("HEAD") != commit:
     fail(f"Local {fmt_branch(source)} differs from origin: push or pull it first")
   if git("status", "--porcelain"): p.inf("Uncommitted changes left out of release")
@@ -252,20 +253,21 @@ def prepare(args:argparse.Namespace) -> Release:
       fail(f"Nothing to release: {fmt_branch(source)} has nothing new for {fmt_branch(target)}")
   file, lines = changes_file(commit) or ("", [])
   written, title, items = changelog(file, lines) if file else ("", "", "")
-  files = " or ".join(map(fmt_file, CHANGES))
+  files = " or ".join(map(fmt_path, CHANGES))
   tag = args.version or written
   if not tag:
     fail(f"Version unknown, no {files} on commit",
       f"Give it with: {fmt_cmd('xn release <version>')}")
   m = VERSION.fullmatch(tag)
-  if not m: fail(f"Version {fmt_release(tag)} is not X.Y.Z")
+  if not m: fail(f"Version {fmt_name(tag)} is not X.Y.Z")
   version = ".".join(m.groups())
   if written and written.removeprefix("v") != version:
-    fail(f"{fmt_file(file)} starts with {fmt_release(written)}, not {fmt_release(version)}")
+    fail(f"File {fmt_path(file)} starts with {fmt_name(written)}, not {fmt_name(version)}")
   last = check_tag(tag, version, commit)
   declared = code_version(commit)
   if declared and declared.removeprefix("v") != version:
-    fail(f"{fmt_file('pyproject.toml')} says {fmt_release(declared)}, not {fmt_release(version)}")
+    fail(f"File {fmt_path('pyproject.toml')} says {fmt_name(declared)}, "
+      f"not {fmt_name(version)}")
   if args.note: text = read_note(args.note)
   elif file: text = f"**{title}**\n{items}" if title else items
   else: text = ""
@@ -339,7 +341,7 @@ def publish(rel:Release, message:str) -> None:
   except CommandError as e:
     git("tag", "-d", rel.tag)
     fail(f"Push rejected, origin unchanged | {e}")
-  p.ok(f"Tag {fmt_release(rel.tag)} on {fmt_branch(rel.target)} at {fmt_sha(head)}")
+  p.ok(f"Tag {fmt_name(rel.tag)} on {fmt_branch(rel.target)} at {fmt_sha(head)}")
   if rel.base and sha(f"refs/heads/{rel.target}"):
     try:
       git("fetch", ".", f"refs/remotes/origin/{rel.target}:refs/heads/{rel.target}")
@@ -352,11 +354,11 @@ def publish(rel:Release, message:str) -> None:
   except CommandError as e:
     path = git("rev-parse", "--git-path", "xn-release.md")
     with open(path, "w", encoding="utf-8", newline="\n") as f: f.write(rel.text)
-    p.err(f"{fmt_release(rel.title)} pushed, GitHub Release failed | {e}")
+    p.err(f"Release {fmt_name(rel.title)} pushed, GitHub Release failed | {e}")
     finish = f'gh release create {rel.tag} --verify-tag --title "{rel.title}" --notes-file {path}'
     p.tip(f"Finish with: {fmt_cmd(finish)}")
     sys.exit(2)
-  p.ok(f"Released {fmt_release(rel.title)}: {url}")
+  p.ok(f"Released {fmt_name(rel.title)}: {url}")
 
 #--------------------------------------------------------------------------------------------- Main
 
@@ -380,7 +382,7 @@ def main() -> None:
     message = record(rel)
     if args.dry_run:
       p.ok(f"Checks passed: {', '.join(rel.checks)}")
-      p.inf(f"Dry run, nothing changed. Record of {fmt_release(rel.title)}:")
+      p.inf(f"Dry run, nothing changed. Record of {fmt_name(rel.title)}:")
       print(f"\n{message}")
       return
     publish(rel, message)

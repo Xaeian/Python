@@ -12,7 +12,7 @@ import json, os, re, shutil, subprocess, sys
 from pathlib import Path
 from types import ModuleType
 import pytest
-from xaeian.cli import _git, commit, release
+from xaeian.cli import _git, commit, palette, release
 from xaeian.cli._git import CommandError
 from xaeian.colors import fmt_cmd
 from xaeian.colors import Color as c
@@ -235,13 +235,15 @@ def a_branch_not_ready_takes_no_commit(repo, capsys, setup, said):
   assert said in ANSI.sub("", capsys.readouterr().out)
   assert repo.git("diff", "--cached", "--name-only") == ""
 
-def a_secret_at_the_root_stops_a_commit_from_a_subdirectory(repo, monkeypatch, capsys):
+def a_secret_at_the_root_stays_out_of_a_commit_from_a_subdirectory(repo, monkeypatch, capsys):
   """Paths from `git status` count from the root, so `xn commit` checks them from there."""
   (repo.work / "docs").mkdir()
   repo.write(".env", "TOKEN=secret\n")
+  repo.write("a.txt", "changed\n")
   monkeypatch.chdir(repo.work / "docs")
-  assert repo.xn_commit() == 1
-  assert "Nothing committed: secrets" in ANSI.sub("", capsys.readouterr().out)
+  assert repo.xn_commit() == 0
+  assert ".env (a secret)" in ANSI.sub("", capsys.readouterr().out)
+  assert ".env" not in repo.git("ls-tree", "--name-only", "HEAD").split()
 
 def an_unmerged_path_takes_no_commit(repo, capsys):
   """A conflicted `stash pop` leaves no operation in progress, only the unmerged path."""
@@ -254,21 +256,105 @@ def an_unmerged_path_takes_no_commit(repo, capsys):
   assert "Unmerged paths" in ANSI.sub("", capsys.readouterr().out)
 
 @pytest.mark.parametrize("name", [".env", "deploy.PEM"])
-def a_secret_stops_the_commit_and_the_index_stays(repo, capsys, name):
+def a_secret_stays_out_and_the_rest_goes_in(repo, capsys, name):
   repo.write("a.txt", "changed\n")
   repo.write(name, "secret\n")
-  assert repo.xn_commit() == 1
+  assert repo.xn_commit() == 0
   assert name in ANSI.sub("", capsys.readouterr().out)
-  assert repo.git("diff", "--cached", "--name-only") == ""
+  assert repo.git("show", "HEAD:a.txt") == "changed"
+  assert repo.git("status", "--porcelain") == f"?? {name}"
+
+def a_secret_staged_by_hand_stays_out(repo):
+  repo.write("a.txt", "changed\n")
+  repo.write(".env", "TOKEN=secret\n")
+  repo.git("add", ".env")
+  assert repo.xn_commit() == 0
+  assert ".env" not in repo.git("ls-tree", "--name-only", "HEAD").split()
+  assert repo.git("status", "--porcelain") == "?? .env"
+
+def a_secret_taken_out_of_the_index_leaves_the_commit_and_stays_on_disk(repo):
+  """Taking a committed secret out is the fix: its file stays, never back in the index."""
+  repo.write(".env", "TOKEN=secret\n")
+  repo.commit_all("Leak")
+  repo.git("rm", "-q", "--cached", ".env")
+  repo.write(".gitignore", ".env\n")
+  assert repo.xn_commit() == 0
+  assert ".env" not in repo.git("ls-tree", "--name-only", "HEAD").split()
+  assert (repo.work / ".env").exists()
+  assert repo.git("status", "--porcelain") == ""
+
+def a_secret_changed_since_staging_stays_out_of_a_first_commit(repo):
+  repo.git("switch", "-q", "--orphan", "fresh")
+  repo.write(".env", "TOKEN=1\n")
+  repo.write("a.txt", "a\n")
+  repo.git("add", "-A")
+  repo.write(".env", "TOKEN=2\n")
+  assert repo.xn_commit() == 0
+  assert repo.git("ls-tree", "--name-only", "HEAD").split() == ["a.txt"]
+  assert repo.git("status", "--porcelain") == "?? .env"
+
+@pytest.mark.parametrize("committed", [True, False])
+def a_repository_of_its_own_stays_out(repo, capsys, committed):
+  """Added, one with a commit would be a link no clone resolves, one without fails `git add`."""
+  sub = repo.work / "sub"
+  sub.mkdir()
+  subprocess.run(["git", "init", "-q"], cwd=sub, check=True)
+  (sub / "x.txt").write_text("x\n", encoding="utf-8")
+  if committed:
+    subprocess.run(["git", "add", "x.txt"], cwd=sub, check=True)
+    subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@t", "commit", "-qm", "x"],
+      cwd=sub, check=True)
+  repo.write("a.txt", "changed\n")
+  assert repo.xn_commit() == 0
+  assert "sub/ (a repository of its own)" in ANSI.sub("", capsys.readouterr().out)
+  assert "sub" not in repo.git("ls-tree", "--name-only", "HEAD").split()
+  assert repo.git("show", "HEAD:a.txt") == "changed"
 
 def a_template_of_a_secret_goes_in(repo):
   repo.write(".env.example", "TOKEN=\n")
   assert repo.xn_commit() == 0
   assert ".env.example" in repo.git("ls-tree", "--name-only", "HEAD").split()
 
-def a_file_over_the_size_cap_stops_the_commit(repo):
+def a_file_over_the_size_cap_stays_out(repo, capsys):
   with open(repo.work / "big.bin", "wb") as f: f.truncate(commit.SIZE_MAX_MB * 1024**2 + 1)
-  assert repo.xn_commit() == 1
+  head = repo.git("rev-parse", "HEAD")
+  assert repo.xn_commit() == 0
+  assert "Nothing to commit" in ANSI.sub("", capsys.readouterr().out)
+  assert repo.git("rev-parse", "HEAD") == head
+  assert repo.git("status", "--porcelain") == "?? big.bin"
+
+def a_tracked_file_under_a_folder_ignored_since_goes_in(repo):
+  """`git add` names an ignored folder even when it stages its tracked change."""
+  (repo.work / "__pycache__").mkdir()
+  repo.write("__pycache__/x.pyc", "a\n")
+  repo.write("__pycache__/y.pyc", "b\n")
+  repo.commit_all("Cache")
+  repo.write(".gitignore", "__pycache__\n")
+  repo.write("__pycache__/x.pyc", "a2\n")
+  (repo.work / "__pycache__" / "y.pyc").unlink()
+  assert repo.xn_commit() == 0
+  assert repo.git("show", "HEAD:__pycache__/x.pyc") == "a2"
+  assert "__pycache__/y.pyc" not in repo.git("ls-tree", "-r", "--name-only", "HEAD").split()
+  assert repo.git("status", "--porcelain") == ""
+
+def a_new_file_gone_before_staging_is_skipped(repo, monkeypatch):
+  """An editor's lock file comes and goes: one missing path would fail `git add` whole."""
+  repo.write("a.txt", "changed\n")
+  repo.write("~lock.txt", "lock\n")
+  def gone(entries:list[tuple[str, str]]) -> dict:
+    (repo.work / "~lock.txt").unlink()
+    return {}
+  monkeypatch.setattr(commit, "refused", gone)
+  assert repo.xn_commit() == 0
+  assert repo.git("show", "HEAD:a.txt") == "changed"
+
+def a_change_gone_once_staged_commits_nothing(repo, monkeypatch, capsys):
+  """A change of line ends alone can vanish as `core.autocrlf` stages it."""
+  head = repo.git("rev-parse", "HEAD")
+  monkeypatch.setattr(commit, "changes", lambda: [(" M", "a.txt")])
+  assert repo.xn_commit() == 0
+  assert "Nothing to commit" in ANSI.sub("", capsys.readouterr().out)
+  assert repo.git("rev-parse", "HEAD") == head
 
 def a_secret_taken_out_goes(repo):
   """Removing a committed secret is the fix, never refused."""
@@ -280,9 +366,9 @@ def a_secret_taken_out_goes(repo):
 
 def a_file_appearing_after_the_check_stays_out(repo, monkeypatch):
   repo.write("a.txt", "changed\n")
-  def late(paths:list[str]) -> list[str]:
+  def late(entries:list[tuple[str, str]]) -> dict:
     repo.write("late.txt", "late\n")
-    return []
+    return {}
   monkeypatch.setattr(commit, "refused", late)
   assert repo.xn_commit() == 0
   assert repo.git("status", "--porcelain") == "?? late.txt"
@@ -466,7 +552,7 @@ def a_hotfix_on_main_has_to_be_merged_back_first(repo, capsys):
   repo.git("switch", "-q", "develop")
   assert repo.xn_release("1.1.0") == 1
   out = ANSI.sub("", capsys.readouterr().out)
-  assert "ERR main has changes develop lacks\n" in out
+  assert "ERR Branch main has changes develop lacks\n" in out
   assert "TIP Merge them into develop first: git merge origin/main" in out
   repo.git("merge", "-q", "--no-edit", "origin/main")
   repo.git("push", "-q")
@@ -531,7 +617,7 @@ def a_branch_gone_from_origin_is_refused(repo, capsys):
   """Deleted on origin by someone else: the stale `origin/develop` here must not count."""
   repo.origin("update-ref", "-d", "refs/heads/develop")
   assert repo.xn_release("1.1.0") == 1
-  assert "develop is not on origin" in ANSI.sub("", capsys.readouterr().out)
+  assert "Branch develop is not on origin" in ANSI.sub("", capsys.readouterr().out)
 
 def an_unreachable_origin_says_the_fetch_failed(repo, capsys):
   repo.git("remote", "set-url", "origin", "../nowhere.git")
@@ -559,7 +645,7 @@ def a_given_version_has_to_match_the_changes_entry(repo, capsys):
   repo.commit_all("Bump")
   repo.git("push", "-q")
   assert repo.xn_release("1.2.0") == 1
-  assert "changes.md starts with 1.1.0, not 1.2.0" in ANSI.sub("", capsys.readouterr().out)
+  assert "File changes.md starts with 1.1.0, not 1.2.0" in ANSI.sub("", capsys.readouterr().out)
 
 def a_tag_of_the_version_on_origin_is_refused_with_v_or_without(repo, capsys):
   repo.git("tag", "v1.1.0", "main")
@@ -591,7 +677,7 @@ def a_pyproject_of_another_version_is_refused(repo, capsys):
   repo.commit_all("Third")
   repo.git("push", "-q")
   assert repo.xn_release() == 1
-  assert "pyproject.toml says 1.1.0, not 1.2.0" in ANSI.sub("", capsys.readouterr().out)
+  assert "File pyproject.toml says 1.1.0, not 1.2.0" in ANSI.sub("", capsys.readouterr().out)
 
 #--------------------------------------------------------------------------- Note, CI and code hash
 
@@ -668,23 +754,30 @@ def git_takes_github_credentials_from_gh(monkeypatch):
   assert calls[0][-1] == "push"
   assert "credential.https://github.com.helper=!gh auth git-credential" in calls[0]
 
-def a_command_tip_lights_its_program_and_greys_its_syntax():
+def a_command_tip_lights_its_program_and_greys_its_flags():
   tip = fmt_cmd("winget install --id GitHub.cli | xn release <version>")
   assert tip == (f"{c.YELLOW}winget{c.END} install {c.GREY}--id{c.END} GitHub.cli "
-    f"{c.GREY}|{c.END} {c.GOLD}xn{c.END} release {c.GREY}<version>{c.END}")
+    f"| {c.GOLD}xn{c.END} release {c.GREY}<version>{c.END}")
 
 def a_failed_command_says_on_one_line_what_went_wrong():
   said = ("From https://github.com/a/b\n"
+    "warning: in the working copy of 'a.c', LF will be replaced by CRLF\n"
     " ! [rejected] 0.5.0 -> 0.5.0 (would clobber existing tag)\n"
     "hint: pull first\n")
   with pytest.raises(CommandError) as e:
     _git.run(sys.executable, "-c", f"import sys; sys.stderr.write({said!r}); sys.exit(1)")
   assert str(e.value) == "! [rejected] 0.5.0 -> 0.5.0 (would clobber existing tag)"
 
+def a_failure_saying_only_warnings_keeps_them():
+  said = "warning: unable to access 'x': Permission denied\n"
+  with pytest.raises(CommandError) as e:
+    _git.run(sys.executable, "-c", f"import sys; sys.stderr.write({said!r}); sys.exit(1)")
+  assert str(e.value) == "warning: unable to access 'x': Permission denied"
+
 def each_role_keeps_its_color():
-  assert _git.fmt_branch("main") == f"{c.VIOLET}main{c.END}"
-  assert _git.fmt_release("OpenCPLC 0.6.0") == f"{c.SKY}OpenCPLC 0.6.0{c.END}"
-  assert _git.fmt_sha("47cc7a4e1f9b") == f"{c.GOLD}47cc7a4{c.END}"
-  assert _git.fmt_file("changes.md") == f"{c.ORANGE}changes.md{c.END}"
-  assert _git.fmt_file("xaeian/cli.py") == f"{c.GREY}xaeian/{c.END}{c.ORANGE}cli.py{c.END}"
-  assert _git.fmt_tool("gh") == f"{c.CYAN}gh{c.END}"
+  assert palette.fmt_branch("main") == f"{c.VIOLET}main{c.END}"
+  assert palette.fmt_name("OpenCPLC 0.6.0") == f"{c.SKY}OpenCPLC 0.6.0{c.END}"
+  assert palette.fmt_sha("47cc7a4e1f9b") == f"{c.GOLD}47cc7a4{c.END}"
+  assert palette.fmt_tool("gh") == f"{c.CYAN}gh{c.END}"
+  assert palette.fmt_value("12.3MB") == f"{c.BLUE}12.3MB{c.END}"
+  assert palette.fmt_columns(2) == f"{c.LIME}2{c.END} columns"

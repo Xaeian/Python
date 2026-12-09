@@ -20,7 +20,7 @@ Example:
 
 import re, struct, time
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 from .port import SerialPort, _remove_ansi
 from ..colors import Color as c
 from ..crc import crc32_iso
@@ -83,6 +83,68 @@ def ihex_to_bin(text:str, start:int|None=None, size:int|None=None) -> bytes:
     image[addr + skip - start:addr + len(data) - start] = data[skip:]
   return bytes(image[:size])
 
+# Header of an image, past the vector table of its chip: 0x400 on H7, 0x200 on the rest
+BOOT_HEADER_AT = (0x200, 0x400)
+BOOT_MAGIC = 0x4E45504F    # "OPEN", opens the header of an image built under the bootloader
+BOOT_TRAILER_SIZE = 72     # behind every image: the CRC, an erased word and the signature
+BOOT_SIGNATURE_OFFSET = 8  # into the trailer, which opens with the CRC
+BOOT_SIGNATURE_SIZE = 64   # Ed25519, erased in an unsigned image
+
+class BootImage(NamedTuple):
+  """Image of a build under the bootloader, as `boot begin` and `UPDATE_BEGIN` name it."""
+  data: bytes            # bytes before the trailer, as they go out
+  crc: int               # `crc32_iso` of the plain bytes
+  signature: bytes|None  # off the trailer, an Ed25519 one, `None` in an unsigned build
+  encrypted: bool        # `data` comes encrypted, for the device to decrypt
+
+def _boot_size(image:bytes) -> int|None:
+  """Size the header of an image names, `None` without the header in plain sight."""
+  for at in BOOT_HEADER_AT:
+    magic, size = struct.unpack_from("<II", image, at) if len(image) >= at + 8 else (0, 0)
+    if magic == BOOT_MAGIC: return size
+  return None
+
+def _boot_plain(image:bytes) -> BootImage:
+  """Plain image, its size named by the header; a file without the header raises `ValueError`."""
+  size = _boot_size(image)
+  if size is None or size > len(image):
+    raise ValueError("Not an image built under the bootloader")
+  # The signature field is linked erased, so anything else there is the signature Forge wrote
+  signature = image[size + BOOT_SIGNATURE_OFFSET:size + BOOT_TRAILER_SIZE]
+  signed = len(signature) == BOOT_SIGNATURE_SIZE and signature != b"\xff" * BOOT_SIGNATURE_SIZE
+  data = image[:size] # the header's size: the file may carry an erased tail
+  return BootImage(data, crc32_iso.checksum(data), signature if signed else None, False)
+
+def _boot_encrypted(image:bytes) -> BootImage|None:
+  """
+  Encrypted `.bin` of `make dist CIPHER=`, as its plain trailer names it.
+
+  Encryption covers the header too, so a header in plain sight gives `None`, the image plain.
+  """
+  size = len(image) - BOOT_TRAILER_SIZE
+  if size <= BOOT_HEADER_AT[0]: return None
+  if _boot_size(image) is not None: return None
+  crc = struct.unpack_from("<I", image, size)[0]
+  signature = image[size + BOOT_SIGNATURE_OFFSET:]
+  signed = signature != b"\xff" * BOOT_SIGNATURE_SIZE
+  return BootImage(image[:size], crc, signature if signed else None, True)
+
+def boot_image(file:bytes, start:int|None=None, size:int|None=None) -> BootImage:
+  """
+  Image of a `.bin` or `.hex` file of a build under the bootloader.
+
+  A `.hex` is cut at `start` for `size` bytes, the slot of the device,
+  so a full flash image with the bootloader in front gives the application.
+  A plain image names its size in the header at 0x200, 0x400 on H7, and may carry an erased tail.
+  A `.bin` without the header in plain sight comes encrypted: its plain trailer gives the size,
+  the CRC of the plain bytes and the signature, which carries the nonce of the cipher.
+  A file too short for an image, a plain one cut short or a broken `.hex` raises `ValueError`.
+  """
+  # An Intel HEX record opens a `.hex`; an encrypted image may open with `:`, never with a record
+  if re.match(rb":[0-9A-Fa-f]{8}", file):
+    return _boot_plain(ihex_to_bin(file.decode(errors="ignore"), start, size))
+  return _boot_encrypted(file) or _boot_plain(file)
+
 #-------------------------------------------------------------------------------------------- Shell
 
 class Shell(SerialPort):
@@ -100,10 +162,6 @@ class Shell(SerialPort):
   RE_MBB_SIZE = re.compile(r"(\d+)\s*/\s*(\d+)")
   RE_PACK_NBR = re.compile(r"pack:\s*(\d+)")
   RE_BOOT = re.compile(r"\bBOOT (\w+)((?: \w+:\w+)*)")
-  BOOT_MAGIC = 0x4E45504F    # "OPEN" at 0x200 of an image built under the bootloader
-  BOOT_TRAILER_SIZE = 72     # behind every image, signed or not
-  BOOT_SIGNATURE_OFFSET = 8  # into the trailer, which opens with the CRC
-  BOOT_SIGNATURE_SIZE = 64   # Ed25519, erased in an unsigned image
 
   def __init__(
     self,
@@ -408,7 +466,11 @@ class Shell(SerialPort):
     """
     return self._boot_exec("boot info", "info")
 
-  def boot(self, image:bytes|str, progress:Callable[[int, int], None]|None=None) -> bool:
+  def boot(
+    self, image:bytes|str,
+    progress:Callable[[int, int], None]|None = None,
+    cipher:str|None = None,
+  ) -> bool:
     """
     Install a build under the bootloader: the bytes or the path of its `.bin` or `.hex`.
 
@@ -416,9 +478,12 @@ class Shell(SerialPort):
     A full flash image with the bootloader in front then installs the application alone.
     The image goes over `boot begin`/`data`/`end`, and the device resets to install it.
     A build for the `key` bootloader sends the signature from its trailer along with `boot begin`.
+    An encrypted `.bin` goes as it is, and `cipher` is the command of the application
+    that hands its key to the transfer, answered with `BOOT` and the first word of the command.
     `progress(taken, size)` follows every line taken.
-    `False` on a file without the header, a device without a slot,
-    an image over the slot or a refused line; the old image keeps running then.
+    `False` on a file showing no header and given no `cipher`,
+    a device without a slot, an image over the slot or a refused line;
+    the old image keeps running then.
     """
     if isinstance(image, str):
       if not FILE.exists(image):
@@ -429,32 +494,30 @@ class Shell(SerialPort):
     if not info or not info.get("boot"):
       self.print_error("No bootloader slot on the device")
       return False
-    if image[:1] == b":":
-      try:
-        image = ihex_to_bin(image.decode(errors="ignore"), info["app"], info["slot"])
-      except ValueError as e:
-        self.print_error(str(e))
-        return False
-    magic, size = struct.unpack_from("<II", image, 0x200) if len(image) >= 0x208 else (0, 0)
-    if magic != self.BOOT_MAGIC or size > len(image):
-      self.print_error("Not an image built under the bootloader")
+    try:
+      found = boot_image(image, info["app"], info["slot"])
+    except ValueError as e:
+      self.print_error(str(e))
       return False
-    # The signature field is linked erased, so anything else there is the signature Forge wrote
-    at = size + self.BOOT_SIGNATURE_OFFSET
-    signature = image[at:at + self.BOOT_SIGNATURE_SIZE]
-    signed = len(signature) == self.BOOT_SIGNATURE_SIZE and signature != b"\xff" * len(signature)
-    image = image[:size] # the header's size: the file may carry an erased tail
-    crc = crc32_iso.checksum(image)
-    if size + self.BOOT_TRAILER_SIZE > info["slot"]: # the slot holds the image and its trailer
+    if found.encrypted and not cipher:
+      self.print_error("No image header in plain sight: "
+        "a build without the bootloader, or an encrypted one without `cipher`")
+      return False
+    size = len(found.data)
+    if size + BOOT_TRAILER_SIZE > info["slot"]: # the slot holds the image and its trailer
       self.print_error(f"Image of {size}B over the {info['slot']}B slot")
       return False
     # A data line holds the longest offset and the hex of a chunk, kept a multiple of 16B
     room = (info["line"] - len("boot data 4294967295 ")) // 2
     chunk = min(self.pack_size, room // 16 * 16)
-    begin = f"boot begin {size} 0x{crc:08x}" + (f" {signature.hex()}" if signed else "")
-    if not self._boot_exec(begin, "begin"): return False
+    signature = f" {found.signature.hex()}" if found.signature else ""
+    if not self._boot_exec(f"boot begin {size} 0x{found.crc:08x}{signature}", "begin"):
+      return False
+    # Before the first byte, so every line decrypts on its way to flash; the reply has no fields
+    if found.encrypted and cipher:
+      if self._boot_exec(cipher, cipher.split()[0]) is None: return False
     for offset in range(0, size, chunk):
-      part = image[offset:offset + chunk]
+      part = found.data[offset:offset + chunk]
       reply = self._boot_exec(f"boot data {offset} {part.hex()}", "data")
       if not reply or reply.get("offset") != offset + len(part): return False
       if progress: progress(offset + len(part), size)

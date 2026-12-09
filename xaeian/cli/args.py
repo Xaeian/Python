@@ -1,8 +1,15 @@
 # xaeian/cli/args.py
 
-"""Shared argparse bootstrap for `xn` subcommands."""
+"""Shared pieces of the `xn` subcommands: the parser, a byte size and a missing extra."""
 
-import argparse
+import argparse, sys
+from typing import NoReturn
+from ..colors import fmt_cmd
+from ..extras import MissingExtra
+from ..log import Print
+from .palette import fmt_name
+
+p = Print()
 
 #------------------------------------------------------------------------------------------- Parser
 
@@ -35,3 +42,15 @@ def fmt_size(b:int, units:tuple[str, str, str, str]=("B", "kB", "MB", "GB")) -> 
   if b < 1024**2: return f"{b/1024:.1f}{units[1]}"
   if b < 1024**3: return f"{b/1024**2:.1f}{units[2]}"
   return f"{b/1024**3:.1f}{units[3]}"
+
+#------------------------------------------------------------------------------------------- Extras
+
+def missing(e:MissingExtra) -> NoReturn:
+  """
+  An extra a subcommand lacks, named, with its install as the tip; exits 1.
+  Every `MissingExtra` reads `Install with: <command>`.
+  """
+  command = str(e).removeprefix("Install with: ")
+  p.err(f"Missing {fmt_name(command.split()[-1])}")
+  p.tip(f"Install it: {fmt_cmd(command)}")
+  sys.exit(1)

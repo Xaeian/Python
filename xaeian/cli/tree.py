@@ -7,8 +7,9 @@ from typing import Any
 from ..files import PATH, DIR, JSON
 from ..files.dir import _linked # a link is shown, never entered
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path, fmt_count
+from ..colors import Color as c, fmt_count, fmt_path
 from .args import fmt_size, make_parser, add_help
+from .palette import fmt_value
 
 p = Print()
 
@@ -25,9 +26,6 @@ DEFAULT_IGNORE = {
   ".pytest_cache", ".venv", "venv", ".env",
   ".DS_Store", "Thumbs.db",
 }
-
-def _fmt_size(b:int) -> str:
-  return fmt_size(b, ("B", "k", "M", "G"))
 
 def _match_exts(name:str, exts:list[str]|None) -> bool:
   if not exts: return True
@@ -101,7 +99,7 @@ def tree(
         except OSError: sz = 0
         stats["size"] += sz
         if show_size:
-          size_str = _col(_fmt_size(sz).rjust(6), c.GREY)
+          size_str = _col(fmt_size(sz).rjust(8), c.GREY)
           stats["lines"].append(f"{prefix}{connector}{name.ljust(max_name)} {size_str}")
         else:
           stats["lines"].append(f"{prefix}{connector}{name}")
@@ -142,7 +140,7 @@ def main() -> None:
   args = parser.parse_args()
   root = PATH.resolve(args.root)
   if not DIR.exists(root):
-    p.err(f"Directory {fmt_path(root, c.ORANGE)} not found")
+    p.err(f"Directory {fmt_path(root)} not found")
     sys.exit(1)
   ignore = DEFAULT_IGNORE.copy()
   if args.ignore:
@@ -159,7 +157,7 @@ def main() -> None:
       color=not args.no_color,
     )
   except PermissionError:
-    p.err(f"No read permission for {fmt_path(root, c.ORANGE)}")
+    p.err(f"No read permission for {fmt_path(root)}")
     sys.exit(1)
   except Exception as e:
     p.err(f"Tree failed | {e}")
@@ -167,9 +165,8 @@ def main() -> None:
   for line in result["lines"]:
     print(line)
   print()
-  p.inf(f"{fmt_count(result['dirs'], 'directory', 'directories', c.TEAL)}, "
-    f"{fmt_count(result['files'], 'file', color=c.CYAN)}, "
-    f"{grey(_fmt_size(result['size']))} total")
+  p.inf(f"Found {fmt_count(result['dirs'], 'directory', 'directories')}, "
+    f"{fmt_count(result['files'], 'file')}, {fmt_value(fmt_size(result['size']))} in all")
   if args.output:
     JSON.save_pretty(args.output, {
       "root": root,
@@ -177,7 +174,7 @@ def main() -> None:
       "files": result["files"],
       "size": result["size"],
     })
-    p.ok(f"Saved {fmt_path(args.output, c.TEAL)}")
+    p.ok(f"Saved {fmt_path(args.output)}")
 
 if __name__ == "__main__":
   main()

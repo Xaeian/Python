@@ -12,7 +12,8 @@ Hence plain `subprocess` rather than `xaeian.cmd`: nothing a release runs lives 
 import shutil, subprocess, sys
 from typing import NoReturn
 from ..log import Print
-from ..colors import Color as c, fmt_cmd, fmt_path
+from ..colors import fmt_cmd
+from .palette import fmt_tool
 
 p = Print()
 
@@ -40,8 +41,9 @@ def run(*cmd:str, data:bytes|None=None) -> str:
   `data` goes to stdin as bytes: text mode on Windows turns LF into CRLF,
   and git keeps a message byte for byte.
   Output decodes with `surrogateescape`, so a path goes back to git exactly as it came.
-  A failure keeps what the command said, minus git's `hint:` advice and `From`/`To` headers,
-  which bury the line saying what went wrong.
+  A failure keeps what the command said, minus git's `hint:` advice, `From`/`To` headers
+  and `warning:` lines, a line end to convert among them, which bury what went wrong.
+  A failure that said nothing else keeps its warnings.
   """
   try:
     done = subprocess.run(cmd, input=data, capture_output=True)
@@ -49,8 +51,10 @@ def run(*cmd:str, data:bytes|None=None) -> str:
     raise CommandError(f"{cmd[0]} not found") from None
   if done.returncode:
     said = (done.stderr or done.stdout).decode("utf-8", "replace").splitlines()
-    lines = [line.strip() for line in said if not line.startswith(("hint:", "From ", "To "))]
-    raise CommandError(" ".join(line for line in lines if line) or f"{cmd[0]} failed")
+    lines = [line.strip() for line in said if line.strip() and not line.startswith("hint:")]
+    noise = ("From ", "To ", "warning:")
+    lines = [line for line in lines if not line.startswith(noise)] or lines
+    raise CommandError(" ".join(lines) or f"{cmd[0]} failed")
   return done.stdout.decode("utf-8", "surrogateescape").removesuffix("\n")
 
 def git(*args:str, data:bytes|None=None) -> str:
@@ -76,17 +80,8 @@ def github() -> None:
   try:
     gh("auth", "status")
   except CommandError:
-    fail(f"{fmt_tool('gh')} not logged in",
+    fail(f"Not logged in to {fmt_tool('gh')}",
       f"Log in once with: {fmt_cmd('gh auth login')}")
-
-#------------------------------------------------------------------------------------------- Colors
-
-# One color per role, the same in every message of both commands
-def fmt_branch(name:str) -> str: return f"{c.VIOLET}{name}{c.END}"
-def fmt_release(name:str) -> str: return f"{c.SKY}{name}{c.END}" # version, tag or title
-def fmt_sha(commit:str) -> str: return f"{c.GOLD}{commit[:7]}{c.END}"
-def fmt_file(path:str) -> str: return fmt_path(path, c.ORANGE)
-def fmt_tool(name:str) -> str: return f"{c.CYAN}{name}{c.END}"
 
 #------------------------------------------------------------------------------------------ Queries
 

@@ -7,8 +7,9 @@ from typing import Any
 from collections import defaultdict
 from ..files import PATH, DIR, FILE, JSON
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path, fmt_count
+from ..colors import grey, fmt_count, fmt_id, fmt_path
 from .args import fmt_size, make_parser, add_help
+from .palette import fmt_value
 
 p = Print()
 
@@ -35,11 +36,11 @@ def _scan_zip(zip_path:str, min_size:int, items:dict):
   except Exception:
     pass
 
-def _short(ref:str, root:str) -> str:
-  """Shorten a `find_dupes` ref for printing; a ZIP entry keeps its `::entry` suffix."""
-  if not ref.startswith("zip://"): return os.path.relpath(ref, root)
+def _shown(ref:str, root:str) -> str:
+  """A `find_dupes` ref from the folder scanned: a ZIP entry follows its archive after `::`."""
+  if not ref.startswith("zip://"): return fmt_path(os.path.relpath(ref, root))
   archive, _, entry = ref.removeprefix("zip://").partition("::")
-  return f"{os.path.relpath(archive, root)}::{entry}"
+  return f"{fmt_path(os.path.relpath(archive, root))}{grey('::')}{fmt_path(entry)}"
 
 def _is_zip(path:str) -> bool:
   if not path.lower().endswith(".zip"): return False
@@ -131,33 +132,30 @@ def main() -> None:
   args = parser.parse_args()
   root = PATH.resolve(args.root)
   if not DIR.exists(root):
-    p.err(f"Directory {fmt_path(root, c.ORANGE)} not found")
+    p.err(f"Directory {fmt_path(root)} not found")
     sys.exit(1)
-  note = f"({args.algo}, min {fmt_size(args.min_size)}{', +zips' if args.zips else ''})"
-  p.inf(f"Scanning {fmt_path(root, c.ORANGE)} {grey(note)}")
+  note = f"({args.algo}, min {fmt_size(args.min_size)}{', zips too' if args.zips else ''})"
+  p.run(f"Scan {fmt_path(root)} {grey(note)}")
   try:
     groups = find_dupes(root, args.algo, args.min_size, args.zips, args.follow_symlinks)
   except Exception as e:
     p.err(f"Scan failed | {e}")
     sys.exit(1)
-  if not groups:
-    p.ok("No duplicates found")
-  else:
-    total_files = sum(g["count"] for g in groups)
+  for i, g in enumerate(groups, 1):
+    copies = fmt_count(g["count"], "copy", "copies")
+    p.inf(f"Group {fmt_id(i)}: {copies} of {fmt_value(fmt_size(g['size']))} "
+      f"{grey('(' + g['hash'][:16] + '...)')}")
+    for ref in g["paths"]: p.gap(_shown(ref, root))
+  if groups:
+    files = sum(g["count"] for g in groups)
     wasted = sum((g["count"] - 1) * g["size"] for g in groups)
-    p.wrn(f"Found {fmt_count(len(groups), 'duplicate group', color=c.TEAL)}, "
-      f"{fmt_count(total_files, 'file', color=c.TEAL)}, "
-      f"{c.ORANGE}{fmt_size(wasted)}{c.END} wasted")
-    print()
-    w = len(str(len(groups)))
-    for i, g in enumerate(groups, 1):
-      p.inf(f"[{c.GOLD}{i:0{w}}{c.END}] {c.CYAN}{fmt_size(g['size'])}{c.END} "
-        f"x{g['count']} {grey(g['hash'][:16] + '...')}")
-      for path in g["paths"]:
-        p.gap(grey(_short(path, root)))
+    p.wrn(f"Found {fmt_count(len(groups), 'duplicate group')}, {fmt_count(files, 'file')}, "
+      f"{fmt_value(fmt_size(wasted))} wasted")
+  else:
+    p.ok("No duplicates found")
   if args.output:
     JSON.save_pretty(args.output, {"root": root, "zips": args.zips, "groups": groups})
-    p.ok(f"Saved {fmt_path(args.output, c.TEAL)}")
+    p.ok(f"Saved {fmt_path(args.output)}")
 
 if __name__ == "__main__":
   main()

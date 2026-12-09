@@ -4,7 +4,7 @@
 
 import os, platform, signal, sys, time
 import pytest
-from xaeian.cmd import version, output, run, start, stop
+from xaeian.cmd import version, which, output, run, start, stop
 
 PY = sys.executable
 WINDOWS = sys.platform == "win32"
@@ -30,6 +30,16 @@ class Child:
     import ctypes
     handle = ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid) # synchronize
     return not handle or ctypes.windll.kernel32.WaitForSingleObject(handle, 5000) == 0
+
+#------------------------------------------------------------------------------------------- Lookup
+
+@pytest.mark.skipif(not WINDOWS, reason="PATHEXT is Windows'")
+def which_spells_the_name_as_the_disk_does(tmp_path, monkeypatch):
+  """`shutil.which` adds the extension as PATHEXT writes it, `.CMD` for a `trax.cmd`."""
+  (tmp_path / "trax.cmd").write_text("@echo off\n")
+  monkeypatch.setenv("PATH", str(tmp_path))
+  monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+  assert which("trax") == str(tmp_path / "trax.cmd")
 
 #---------------------------------------------------------------------------------------------- Run
 

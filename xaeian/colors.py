@@ -66,7 +66,7 @@ def fmt_id(n:int, total:int=0) -> str:
   """`#42` in cream, an item's handle, padded to the width of `total` so a batch's lines align."""
   return f"{Color.CREAM}#{n}{Color.END}" + " " * (len(str(total)) - len(str(n)))
 
-def fmt_path(path:str, color:str=Color.BLUE) -> str:
+def fmt_path(path:str, color:str=Color.TEAL) -> str:
   """
   A path, relative inside the working folder: its folder grey, its name in `color`.
   A folder written with its slash keeps it, and the working folder itself is `./`.
@@ -76,17 +76,21 @@ def fmt_path(path:str, color:str=Color.BLUE) -> str:
   shown = f"{color}{name}{Color.END}"
   return f"{grey(folder + '/')}{shown}" if folder else shown
 
-# A command reads as a console shows it: the program is the one highlight, the syntax around it
-# grey. A quoted part is one word, a redirect's file no program; after a separator one starts.
-_WORDS = re.compile(r"""(?:"[^"]*"|'[^']*'|\S)+""") # a quote left open is a mere character
+# A command reads as a console shows it: the program is the one highlight,
+# flags and placeholders grey, the rest plain.
+# A quoted part is one word, a redirect's file no program; after a separator a program starts.
+_WORDS = re.compile(r"""(?:"[^"]*"|'[^']*'|\S)+""")  # a quote left open is a mere character
 _SEPARATORS = {"|", "||", "&&", ";", "&"}
+_PLACEHOLDER = re.compile(r"<[^<>]+>")               # `<path>`, where a lone `<` reads input
 
 def fmt_cmd(cmd:str, ours:Sequence[str]=("xn",)) -> str:
-  """A shell command: each program yellow, `ours` gold; flags, redirects, <placeholders> grey."""
+  """A shell command: each program yellow, `ours` gold; flags and placeholders grey."""
   out, at_program = [], True
   for word in _WORDS.findall(cmd):
-    if word in _SEPARATORS or word.startswith(("-", "<", ">", "[")):
+    if word.startswith(("-", "[")) or _PLACEHOLDER.fullmatch(word):
       out.append(grey(word))
+    elif word in _SEPARATORS or word.startswith(("<", ">")):
+      out.append(word)
       if word in _SEPARATORS: at_program = True
     elif at_program:
       out.append(f"{Color.GOLD if word in ours else Color.YELLOW}{word}{Color.END}")

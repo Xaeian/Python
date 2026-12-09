@@ -4,8 +4,10 @@
 
 import sys
 from ..log import Print
-from ..colors import Color as c, grey, fmt_cmd, fmt_count
-from .args import make_parser, add_help
+from ..colors import grey, fmt_cmd, fmt_count
+from ..extras import MissingExtra
+from .args import make_parser, add_help, missing
+from .palette import fmt_name
 
 p = Print()
 
@@ -25,9 +27,9 @@ def _list() -> int:
   if not hosts:
     p.inf(f"No hosts recorded yet {grey(f'({_known_hosts()})')}")
     return 0
-  p.inf(f"Recorded {fmt_count(len(hosts), 'host', color=c.LIME)} {grey(f'({_known_hosts()})')}")
+  p.inf(f"Recorded {fmt_count(len(hosts), 'host')} {grey(f'({_known_hosts()})')}")
   for host, kind in hosts:
-    p.dot(f"{c.TURQUS}{host}{c.END} {grey(kind)}")
+    p.dot(f"{fmt_name(host)} {grey(kind)}")
   return 0
 
 #--------------------------------------------------------------------------------------------- Show
@@ -37,9 +39,9 @@ def _show(host:str, port:int) -> int:
   from ..net.sftp import SFTP
   kind = SFTP.recorded(host, port)
   if not kind:
-    p.wrn(f"Not recorded: {c.TURQUS}{host}{c.END}")
+    p.wrn(f"Host {fmt_name(host)} not recorded")
     return 1
-  p.inf(f"{c.TURQUS}{host}{c.END} {grey(kind)}")
+  p.inf(f"Host {fmt_name(host)} recorded {grey(f'({kind})')}")
   p.tip(f"Drop it with: {fmt_cmd(f'xn host {host} --drop')}")
   return 0
 
@@ -56,17 +58,16 @@ def main() -> None:
   args = parser.parse_args()
   try:
     from ..net.sftp import SFTP
-  except ImportError as e:
-    p.err(f"{e}")
-    sys.exit(1)
+  except MissingExtra as e:
+    missing(e)
   if args.host is None:
     sys.exit(_list())
   if not args.drop:
     sys.exit(_show(args.host, args.port))
   if SFTP.forget(args.host, args.port):
-    p.ok(f"Dropped {c.TURQUS}{args.host}{c.END}, its key is recorded again on next connect")
+    p.ok(f"Dropped {fmt_name(args.host)}, its key is recorded again on next connect")
     sys.exit(0)
-  p.wrn(f"Not recorded: {c.TURQUS}{args.host}{c.END}")
+  p.wrn(f"Host {fmt_name(args.host)} not recorded")
   sys.exit(1)
 
 if __name__ == "__main__":

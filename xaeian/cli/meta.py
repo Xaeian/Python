@@ -4,10 +4,11 @@
 
 import sys
 from ..log import Print
-from ..colors import Color as c, grey, fmt_path
+from ..colors import grey, fmt_path
+from ..extras import MissingExtra
 from ..files import PATH
 from ..media.meta import scrub_metadata
-from .args import make_parser, add_help
+from .args import make_parser, add_help, missing
 
 p = Print()
 
@@ -28,20 +29,20 @@ def main() -> None:
   parser.add_argument("-i", "--inplace", action="store_true", help="Overwrite source file")
   add_help(parser)
   args = parser.parse_args()
-  name = PATH.basename(args.src)
   try:
     result = scrub_metadata(args.src, args.dst, args.inplace)
   except FileNotFoundError:
-    p.err(f"File {fmt_path(name, c.ORANGE)} not found")
+    p.err(f"File {fmt_path(args.src)} not found")
     sys.exit(1)
+  except MissingExtra as e:
+    missing(e)
   except Exception as e: # an unsupported format says so in its own message
-    p.err(f"Failed to scrub {fmt_path(name, c.ORANGE)} | {e}")
+    p.err(f"Failed to scrub {fmt_path(args.src)} | {e}")
     sys.exit(1)
   if PATH.resolve(result) == PATH.resolve(args.src):
-    p.ok(f"Scrubbed {fmt_path(name, c.ORANGE)} {grey('(in-place)')}")
+    p.ok(f"Scrubbed {fmt_path(args.src)} {grey('(in place)')}")
   else:
-    out_name = PATH.basename(result)
-    p.ok(f"Scrubbed {fmt_path(name, c.ORANGE)} → {fmt_path(out_name)}")
+    p.ok(f"Scrubbed {fmt_path(args.src)} → {fmt_path(result)}")
 
 if __name__ == "__main__":
   main()

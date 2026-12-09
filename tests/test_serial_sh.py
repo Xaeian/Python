@@ -1,7 +1,8 @@
 # tests/test_serial_sh.py
 
 """
-`Shell.boot` against a scripted device: the `boot` command of `lib/sh` under the bootloader.
+`Shell.boot` against a scripted device: the `boot` command of `lib/sh` under the bootloader,
+and `boot_image` telling a plain image from an encrypted one.
 
 The fake echoes every line the way the console does,
 answers `BOOT <verb> key:value` lines with colors on,
@@ -14,7 +15,7 @@ import pytest
 pytest.importorskip("serial", reason="serial needs the [serial] extra")
 
 from xaeian.crc import crc32_iso
-from xaeian.serial import Shell, SerialPort, ihex_to_bin
+from xaeian.serial import Shell, SerialPort, ihex_to_bin, boot_image
 
 class FakeDevice:
   """The `boot` verbs on a console: echo, colored `INF`/`ERR` tags, a log line every third call."""
@@ -26,13 +27,15 @@ class FakeDevice:
     torn:bool = False,
     stubborn:bool = False,
     key:str = "8a1fe3c0",
+    refuse_cipher:bool = False,
   ):
     self.slot, self.line, self.boot, self.torn, self.stubborn = slot, line, boot, torn, stubborn
-    self.key = key
+    self.key, self.refuse_cipher = key, refuse_cipher
     self.pending, self.out = b"", []
     self.size = self.crc = self.offset = 0
     self.staged = bytearray()
     self.signature = None # hex of the signature `boot begin` takes after the CRC
+    self.ciphered = False # `cipher` came after `boot begin`, so data lines decrypt
     self.calls = 0
     self.ended = False
 
@@ -49,6 +52,11 @@ class FakeDevice:
   def handle(self, argv:list[str]):
     self.calls += 1
     if self.calls % 3 == 0: self.say("Loop alive")
+    if argv[0] == "cipher":
+      if self.refuse_cipher: self.say("BOOT cipher refused, the transfer closed", "ERR")
+      else: self.say("BOOT cipher")
+      self.ciphered = not self.refuse_cipher
+      return
     verb = argv[1]
     if verb == "info":
       self.say(f"BOOT info boot:{self.boot} app:08002000 slot:{self.slot} page:2048 "
@@ -59,9 +67,11 @@ class FakeDevice:
       self.size, self.crc, self.offset = int(argv[2]), int(argv[3], 16), 0
       self.signature = argv[4] if len(argv) > 4 else None
       self.staged = bytearray()
+      self.ciphered = False
       self.say(f"BOOT begin size:{self.size} crc:{self.crc:08x}")
     elif verb == "data":
       offset, payload = int(argv[2]), bytes.fromhex(argv[3])
+      if self.ciphered: payload = Image.crypt(payload, offset)
       if len(argv[3]) + len("boot data 4294967295 ") > self.line:
         self.say("BOOT line over the console limit", "ERR")
       elif self.stubborn or offset != self.offset or len(payload) > self.size - self.offset:
@@ -90,15 +100,31 @@ class FakeDevice:
 class Image:
   """A class keeps these helpers out of reach of `python_functions = ["*"]` collection."""
   @staticmethod
-  def built(size:int, signature:bytes=b"\xff" * 64) -> bytes:
+  def built(size:int, signature:bytes=b"\xff" * 64, at:int=0x200) -> bytes:
     """
-    The `.bin` of a build: header at 0x200, 72-byte trailer behind the image.
+    The `.bin` of a build: header at `at`, 72-byte trailer behind the image.
 
     `signature` fills its last 64 bytes, erased in an unsigned build.
     """
     body = bytearray((i * 7 + 3) & 0xFF for i in range(size))
-    struct.pack_into("<II", body, 0x200, 0x4E45504F, size)
+    struct.pack_into("<II", body, at, 0x4E45504F, size)
     return bytes(body) + b"\xff" * 8 + signature
+
+  @staticmethod
+  def crypt(data:bytes, offset:int=0) -> bytes:
+    """The cipher of these tests: a keystream byte of its position, so it is its own inverse."""
+    return bytes(b ^ ((offset + i) * 131 + 7) & 0xFF for i, b in enumerate(data))
+
+  @staticmethod
+  def encrypted(size:int, signature:bytes=bytes(range(64))) -> bytes:
+    """
+    The `.bin` of `make dist CIPHER=`: the bytes of `built` encrypted, the trailer plain.
+
+    The trailer keeps the CRC of the plain bytes, an erased word and `signature`.
+    """
+    plain = Image.built(size)[:size]
+    trailer = struct.pack("<II", crc32_iso.checksum(plain), 0xFFFFFFFF) + signature
+    return Image.crypt(plain) + trailer
 
   @staticmethod
   def hex(image:bytes, origin:int=0x08002000) -> str:
@@ -241,3 +267,46 @@ def a_refused_line_stops_the_transfer(shell):
   sh, device = shell(stubborn=True)
   assert sh.boot(Image.built(3000)) is False
   assert device.calls == 3 and not device.ended # info, begin, one refused data line
+
+def an_encrypted_bin_goes_as_it_is_after_the_cipher_command(shell):
+  sh, device = shell()
+  assert sh.boot(Image.encrypted(3000), cipher="cipher") is True
+  assert device.ended and device.signature == bytes(range(64)).hex()
+
+def an_encrypted_bin_without_cipher_never_goes_out(shell):
+  sh, device = shell()
+  assert sh.boot(Image.encrypted(3000)) is False
+  assert device.calls == 1
+
+def a_refused_cipher_stops_the_transfer(shell):
+  sh, device = shell(refuse_cipher=True)
+  assert sh.boot(Image.encrypted(3000), cipher="cipher") is False
+  assert device.calls == 3 and not device.ended # info, begin, the refused `cipher`
+
+def boot_image_tells_a_plain_image_from_an_encrypted_one():
+  """Both give the size and CRC of the plain bytes, the encrypted one off its trailer."""
+  plain, sealed = boot_image(Image.built(3000)), boot_image(Image.encrypted(3000))
+  assert not plain.encrypted and plain.signature is None and len(plain.data) == 3000
+  assert sealed.encrypted and sealed.data == Image.encrypted(3000)[:3000]
+  assert sealed.crc == plain.crc and sealed.signature == bytes(range(64))
+
+def a_header_past_a_long_vector_table_is_found():
+  """H7 keeps it at 0x400, as its 150 interrupts outgrow 0x200."""
+  image = Image.built(3000, at=0x400)
+  found = boot_image(image)
+  assert not found.encrypted and found.data == image[:3000]
+
+def an_encrypted_image_opening_with_a_colon_is_no_hex():
+  image = bytearray(Image.encrypted(3000))
+  image[0] = 0x3A
+  assert boot_image(bytes(image)).encrypted
+
+def no_header_in_plain_sight_is_encrypted_and_the_device_judges_the_rest():
+  """An unsigned one too: the device refuses it, the parser does not guess."""
+  unsigned = boot_image(Image.encrypted(3000, b"\xff" * 64))
+  assert unsigned.encrypted and unsigned.signature is None
+
+def a_plain_image_cut_short_and_a_file_without_room_raise():
+  for image in (Image.built(3000)[:2000], b"\x00" * 0x240):
+    with pytest.raises(ValueError, match="Not an image built under the bootloader"):
+      boot_image(image)

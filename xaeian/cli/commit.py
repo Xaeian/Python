@@ -7,11 +7,12 @@ A branch tracking no remote one keeps its commit local.
 Signed when git signs commits anyway (`commit.gpgsign`), as a plain `git commit` would be.
 """
 
-import fnmatch, os, sys
+import fnmatch, os
 from ..log import Print
-from ..colors import Color as c, fmt_cmd
+from ..colors import grey, fmt_cmd, fmt_path
 from .args import make_parser, add_help
-from ._git import CommandError, git, sha, branch, fail, github, fmt_branch, fmt_sha, fmt_file
+from ._git import CommandError, git, sha, branch, fail, github
+from .palette import fmt_branch, fmt_sha, fmt_change
 
 p = Print()
 
@@ -22,7 +23,7 @@ examples:
 
 SECRETS = (".env*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*")
 SIZE_MAX_MB = 5
-COLORS = {"new": c.CREAM, "changed": c.GREY, "deleted": c.SALMON} # of each word `label` gives
+REPOSITORY = "a repository of its own" # added, a link to a commit no clone has
 
 # Marker in the git directory of each operation that can be left half done
 BUSY = (
@@ -56,14 +57,24 @@ def changes() -> list[tuple[str, str]]:
   fields = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
   return [(field[:2], field[3:]) for field in fields.split("\0") if field]
 
-def refused(paths:list[str]) -> list[str]:
-  """Paths no commit takes: a secret by its name or a file over `SIZE_MAX_MB`; a removal passes."""
-  out = []
-  for path in paths:
+def refused(entries:list[tuple[str, str]]) -> dict[tuple[str, str], str]:
+  """
+  The changes no commit takes, each with why: a secret by its name, a file over `SIZE_MAX_MB`
+  or a repository of its own.
+  A removal always passes, as taking a secret out is the fix, even with its file left on disk.
+  """
+  out = {}
+  for status, path in entries:
+    if "D" in status: continue
+    if path.endswith("/"): # a folder `git status` does not enter
+      if os.path.exists(path + ".git"): out[status, path] = REPOSITORY
+      continue
     if not os.path.isfile(path): continue
     name = os.path.basename(path).lower() # same answer on every system
-    secret = name != ".env.example" and any(fnmatch.fnmatchcase(name, s) for s in SECRETS)
-    if secret or os.path.getsize(path) > SIZE_MAX_MB * 1024**2: out.append(path)
+    if name != ".env.example" and any(fnmatch.fnmatchcase(name, s) for s in SECRETS):
+      out[status, path] = "a secret"
+    elif os.path.getsize(path) > SIZE_MAX_MB * 1024**2:
+      out[status, path] = f"over {SIZE_MAX_MB}MB"
   return out
 
 def ahead() -> bool:
@@ -87,39 +98,71 @@ def push(name:str) -> None:
       f"Pull first, then push: {fmt_cmd('git pull --rebase && git push')}")
   p.ok(f"Pushed {fmt_branch(name)}")
 
+def idle(name:str, tracked:bool) -> None:
+  """Nothing to commit: commits waiting on a tracking branch still go out."""
+  if tracked and ahead(): push(name)
+  else: p.inf(f"Nothing to commit on {fmt_branch(name)}")
+
+def unstage(paths:list[str]) -> None:
+  """
+  Take `paths` out of the index, their files left as they are.
+  Before a first commit no `HEAD` restores them: `rm --cached` drops each entry,
+  `-f` one whose file changed since it was staged.
+  """
+  listing = "\0".join(paths).encode("utf-8", "surrogateescape")
+  verb = (["restore", "--staged"] if sha("HEAD")
+    else ["rm", "--cached", "-f", "-q", "--ignore-unmatch"])
+  git("--literal-pathspecs", *verb, "--pathspec-from-file=-", "--pathspec-file-nul", data=listing)
+
+def left_out(out:dict[tuple[str, str], str]) -> None:
+  """The changes no commit takes, each with why, and the way to take one all the same."""
+  if not out: return
+  p.wrn("Left out of the commit")
+  for (_, path), why in out.items(): p.dot(f"{fmt_path(path)} {grey(f'({why})')}")
+  reasons = set(out.values())
+  if reasons - {REPOSITORY}: p.tip(f"Commit one anyway: {fmt_cmd('git add <path> && git commit')}")
+  if REPOSITORY in reasons:
+    p.tip(f"Add a repository as a submodule: {fmt_cmd('git submodule add <url> <path>')}")
+
 def commit(message:str) -> None:
   """
   Stage what changed, commit, then push when the branch tracks a remote one.
 
   With nothing changed, commits waiting on a tracking branch go out.
+  A secret, a file over `SIZE_MAX_MB` or a repository of its own stays out, and the rest goes in.
   """
   name = preflight()
   tracked = sha("@{upstream}") is not None
   entries = changes()
-  if not entries:
-    if tracked and ahead(): push(name)
-    else: p.inf(f"Nothing to commit on {fmt_branch(name)}")
-    return
-  out = refused([path for _, path in entries])
-  if out:
-    p.err(f"Nothing committed: secrets or files over {SIZE_MAX_MB}MB")
-    for path in out: p.dot(fmt_file(path))
-    p.tip(f"Commit one anyway: {fmt_cmd('git add <path> && git commit')}")
-    sys.exit(1)
-  for status, path in entries:
-    word = label(status)
-    p.dot(f"{path} {COLORS[word]}{word}{c.END}")
-  # Exactly the paths checked: a file that appeared since stays out.
+  out = refused(entries)
+  # A refused change staged by hand would go in all the same
+  staged = [path for status, path in out if status[0] not in " ?"]
+  if staged: unstage(staged)
+  entries = [entry for entry in entries if entry not in out]
+  for status, path in entries: p.dot(f"{fmt_path(path)} {fmt_change(label(status))}")
+  # Exactly the paths checked: a file that appeared since stays out, one gone since is skipped,
+  # as a lock file of an editor comes and goes, and one missing path fails `git add` whole.
   # A staged path is in already, and a staged removal is no path `git add` can match.
   # No `-A`: with an empty list it would take the whole tree.
-  todo = [path for status, path in entries if status[1] != " "]
-  listing = "\0".join(todo).encode("utf-8", "surrogateescape")
-  git("--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul", data=listing)
+  todo = [path for status, path in entries
+    if status[1] != " " and (status != "??" or os.path.lexists(path))]
+  if todo:
+    listing = "\0".join(todo).encode("utf-8", "surrogateescape")
+    # `-f`: without it git stages a tracked file under a path `.gitignore` names, then fails.
+    # `git status` lists no ignored new file, so nothing else comes in.
+    git("--literal-pathspecs", "add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul",
+      data=listing)
+  # Nothing staged: nothing changed, or line ends alone, undone as `core.autocrlf` stages them
+  if not git("diff", "--cached", "--name-only"):
+    left_out(out)
+    idle(name, tracked)
+    return
   git("commit", "-F", "-", data=message.encode("utf-8"))
   head = git("rev-parse", "HEAD")
   p.ok(f"Committed {fmt_sha(head)} on {fmt_branch(name)}")
+  left_out(out)
   if tracked: push(name)
-  else: p.inf(f"{fmt_branch(name)} has no remote branch, commit kept locally")
+  else: p.inf(f"Branch {fmt_branch(name)} has no remote branch, commit kept locally")
 
 #--------------------------------------------------------------------------------------------- Main
 
