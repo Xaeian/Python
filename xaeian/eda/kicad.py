@@ -683,7 +683,7 @@ class KiCad:
     Export single PDF page from PCB layers and queue it in `pdf_pages`.
 
     `pdf_layout()` merges the queue then deletes the parts. `desc` is stamped onto the page,
-    `desc_color` is RGB 0-1.
+    `desc_color` is RGB 0-1; stamping it needs `xaeian[pymupdf]`.
     """
     pdf_name = f"./{self.name}-{name}.pdf"
     self._execute([

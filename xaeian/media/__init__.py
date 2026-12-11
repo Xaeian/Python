@@ -8,10 +8,14 @@ Underneath sit the per-format `pdf_*`, `img_*` and `ico` functions,
 exported only where the `media` extra is installed, since Pillow and pypdf load at import.
 
 PDF compression additionally needs the Ghostscript binary on PATH, not a pip dependency.
+`pdf_add_text` writes with PyMuPDF, which is AGPL: it comes with `xaeian[pymupdf]` alone.
 The `xn min`, `xn meta` and `xn ico` commands drive this package from `xaeian.cli`.
 """
 
-__extras__ = ("media", ["Pillow", "pypdf[crypto]", "PyMuPDF"])
+__extras__ = {
+  "media": ["Pillow", "pypdf[crypto]"],
+  "pymupdf": ["PyMuPDF>=1.24"], # its `pymupdf` module
+}
 
 from ..extras import MissingExtra
 from .min import compress

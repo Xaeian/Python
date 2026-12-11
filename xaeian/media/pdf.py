@@ -3,7 +3,8 @@
 """
 PDF manipulation: compress, merge, split, extract, metadata, text overlay.
 
-Compression shells out to Ghostscript, structure edits use pypdf, text PyMuPDF (fitz).
+Compression shells out to Ghostscript, structure edits use pypdf.
+Text goes on with PyMuPDF, AGPL, so it comes with an extra of its own: `xaeian[pymupdf]`.
 """
 
 import itertools, logging, os, subprocess, threading
@@ -277,19 +278,21 @@ def pdf_add_text(
       `fontsize` is in points as well, 72 to the inch.
     color: RGB, 0.0-1.0 per channel.
     pages: 0-based indices, `None` → every page.
+
+  Needs `xaeian[pymupdf]`: PyMuPDF is AGPL, so no other extra brings it.
   """
   try:
-    import fitz
+    import pymupdf
   except ModuleNotFoundError as e:
-    if not absent(e, "fitz"): raise
-    raise MissingExtra("Install with: pip install xaeian[media]") from e
+    if not absent(e, "pymupdf"): raise
+    raise MissingExtra("Install with: pip install xaeian[pymupdf]") from e
   src = require_file(src, "PDF")
   out_path = resolve_dst(src, dst, inplace, "text")
-  doc = fitz.open(src)
-  for i, page in enumerate(doc):
+  doc = pymupdf.open(src)
+  for i in range(doc.page_count):
     if pages is None or i in pages:
-      page.insert_text(pos, text, fontname=fontname, fontsize=fontsize, color=color)
-  # Fitz can't save over the file it opened
+      doc[i].insert_text(pos, text, fontname=fontname, fontsize=fontsize, color=color)
+  # PyMuPDF cannot save over the file it opened
   if out_path == src:
     base, ext = os.path.splitext(src)
     tmp_path = f"{base}-{os.getpid()}.{next(_tmp_seq)}-tmp{ext}"

@@ -7,16 +7,17 @@ PDF compression shells out to Ghostscript and stays untested here;
 the pypdf-backed operations and the image pipeline run for real.
 """
 
-import logging, threading, time, tracemalloc
+import logging, re, sys, threading, time, tracemalloc
 import pytest
 
 pytest.importorskip("PIL", reason="media needs the [media] extra")
 pypdf = pytest.importorskip("pypdf", reason="media needs the [media] extra")
 
 from PIL import Image
+from xaeian.extras import MissingExtra
 from xaeian.media import (
   compress, scrub_metadata, pdf_merge, pdf_split, pdf_extract, pdf_insert, pdf_page_count,
-  img_to_ico, parse_pages,
+  pdf_add_text, img_to_ico, parse_pages,
 )
 
 @pytest.fixture
@@ -133,6 +134,24 @@ def page_count_reads_the_pages_and_refuses_a_missing_file(booklet, tmp_path):
   assert pdf_page_count(booklet) == 3
   with pytest.raises(FileNotFoundError):
     pdf_page_count(str(tmp_path / "missing.pdf"))
+
+def text_goes_on_the_pages_asked_its_baseline_starting_at_pos(booklet, tmp_path):
+  """`pos` counts in points from the top-left corner to where the baseline starts."""
+  pymupdf = pytest.importorskip("pymupdf", reason="text needs the [pymupdf] extra")
+  out = pdf_add_text(booklet, str(tmp_path / "stamped.pdf"), "Board 1.0", (33, 20), "cobo", 10,
+    pages=[0, 2])
+  with pymupdf.open(out) as doc:
+    spans = [(n, span["text"], tuple(round(v, 1) for v in span["origin"]), span["font"])
+      for n, page in enumerate(doc) for block in page.get_text("dict")["blocks"]
+      for line in block.get("lines", []) for span in line["spans"]]
+  stamp = ("Board 1.0", (33.0, 20.0), "Courier-Bold")
+  assert spans == [(0, *stamp), (2, *stamp)]
+
+def text_without_its_extra_names_the_one_to_install(booklet, monkeypatch):
+  """PyMuPDF is AGPL, so `media` leaves it out and the error points at `pymupdf`."""
+  monkeypatch.setitem(sys.modules, "pymupdf", None)
+  with pytest.raises(MissingExtra, match=re.escape("pip install xaeian[pymupdf]")):
+    pdf_add_text(booklet, text="Board 1.0")
 
 def a_scrub_that_fails_midway_keeps_the_only_copy(booklet, monkeypatch):
   """In place the output is the source: a writer that dies halfway must not truncate it."""

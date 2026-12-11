@@ -45,8 +45,9 @@ pip install xaeian[plot]      # + matplotlib
 pip install xaeian[dsp]       # + scipy
 pip install xaeian[db]        # + pymysql, psycopg2
 pip install xaeian[db-async]  # + aiomysql, asyncpg, aiosqlite
-pip install xaeian[media]     # + pypdf, PyMuPDF, Pillow
-pip install xaeian[eda]       # + sexpdata, pypdf, PyMuPDF
+pip install xaeian[media]     # + pypdf, Pillow
+pip install xaeian[eda]       # + sexpdata, pypdf
+pip install xaeian[pymupdf]   # + PyMuPDF, AGPL: for pdf_add_text alone
 pip install xaeian[sftp]      # + paramiko
 pip install xaeian[all]       # everything
 ```

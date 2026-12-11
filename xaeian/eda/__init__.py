@@ -6,7 +6,7 @@ from ..extras import MissingExtra
 from .ee import E6, E12, E24, expand_series, VConv
 from .spice import Simulation, parse_output
 
-__extras__ = ("eda", ["sexpdata", "pypdf", "PyMuPDF"])
+__extras__ = ("eda", ["sexpdata", "pypdf"])
 
 __all__ = [
   "E6", "E12", "E24", "expand_series", "VConv",
