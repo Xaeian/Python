@@ -279,7 +279,7 @@ def pdf_add_text(
     color: RGB, 0.0-1.0 per channel.
     pages: 0-based indices, `None` → every page.
 
-  Needs `xaeian[pymupdf]`: PyMuPDF is AGPL, so no other extra brings it.
+  Needs `xaeian[pymupdf]`: PyMuPDF is AGPL, so `media` leaves it out.
   """
   try:
     import pymupdf

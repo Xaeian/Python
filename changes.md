@@ -4,7 +4,7 @@
 
 - `cli`: one palette, every message opens with a word
 - `serial`: `Shell.boot` installs an encrypted image through `cipher`, `boot_image` reads one
-- `media`, `eda`: no AGPL inside, `pdf_add_text` takes PyMuPDF from `xaeian[pymupdf]`
+- `media`, `eda`: no AGPL inside, `pdf_add_text` and `pdf_layout` take PyMuPDF from `xaeian[pymupdf]`
 - Fix: `xn commit` commits the rest when a secret, a file over 5MB or a repository stays out
 - Fix: `xn commit` takes a tracked file under a path `.gitignore` names
 - Fix: `cmd.which` spells a file name as its folder does

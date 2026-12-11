@@ -47,9 +47,9 @@ pip install xaeian[db]        # + pymysql, psycopg2
 pip install xaeian[db-async]  # + aiomysql, asyncpg, aiosqlite
 pip install xaeian[media]     # + pypdf, Pillow
 pip install xaeian[eda]       # + sexpdata, pypdf
-pip install xaeian[pymupdf]   # + PyMuPDF, AGPL: for pdf_add_text alone
+pip install xaeian[pymupdf]   # + PyMuPDF, AGPL: for `pdf_add_text` and `KiCad.pdf_layout`
 pip install xaeian[sftp]      # + paramiko
-pip install xaeian[all]       # everything
+pip install xaeian[all]       # everything, PyMuPDF included
 ```
 
 ## Examples

@@ -3,7 +3,7 @@
 Media Files: Compress, convert, and strip metadata from PDFs and images.
 
 **Dependencies:** `pypdf`, `Pillow`. PDF compression requires [Ghostscript](https://www.ghostscript.com/).
-`pdf_add_text` also needs `PyMuPDF`, which is AGPL, so it comes with `xaeian[pymupdf]` alone.
+`pdf_add_text` also needs `PyMuPDF`, which is AGPL, so `media` leaves it to `xaeian[pymupdf]`.
 
 ## Quick start
 

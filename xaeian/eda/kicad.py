@@ -705,6 +705,7 @@ class KiCad:
   def pdf_layout(self, el:Side="top", cu:Side="both", desc:Side="top") -> None:
     """
     Generate multi-page PCB layout PDF, one page per kind and side.
+    Every page gets a stamped title, so the layout needs `xaeian[pymupdf]` too.
 
     Each argument selects the sides to emit, `False` skips the kind entirely.
     `el`: fabrication outlines with component refs

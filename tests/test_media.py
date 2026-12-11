@@ -68,7 +68,7 @@ def insert_puts_pages_in_place_keeping_bookmarks_links_and_info(booklet, tmp_pat
   writer = pypdf.PdfWriter()
   for _ in range(4):
     writer.add_blank_page(width=200, height=200)
-  writer.add_outline_item("Fourth", 3)
+  writer.add_outline_item(title="Fourth", page_number=3)
   link = DictionaryObject({ # page 1 → page 4, by the page itself, as a PDF maker links
     NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/Link"),
     NameObject("/Rect"): ArrayObject([NumberObject(n) for n in (10, 10, 50, 50)]),
@@ -95,7 +95,7 @@ def insert_leaves_the_bookmarks_of_the_inserted_file_and_pypdf_quiet(booklet, tm
   writer = pypdf.PdfWriter()
   for _ in range(2):
     writer.add_blank_page(width=200, height=200)
-  writer.add_outline_item("Its own", 1)
+  writer.add_outline_item(title="Its own", page_number=1)
   link = DictionaryObject({
     NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/Link"),
     NameObject("/Rect"): ArrayObject([NumberObject(n) for n in (10, 10, 50, 50)]),

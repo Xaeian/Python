@@ -1,6 +1,7 @@
 # `xaeian.eda`
 
 Electronics tooling. Requires `pip install xaeian[eda]`.
+`KiCad.pdf_layout` stamps page titles with PyMuPDF, which is AGPL, so it also needs `xaeian[pymupdf]`.
 
 ## `ee`: E-series and voltage converters
 

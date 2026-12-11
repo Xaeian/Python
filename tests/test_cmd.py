@@ -97,8 +97,9 @@ def below_runs_under_normal_priority():
 def a_group_takes_a_signal_alone():
   """Sent to the group `start` made, the signal ends the process and passes the tests by."""
   name = "SIGBREAK" if WINDOWS else "SIGTERM"
-  code = (f"import signal, sys, time\n"
-    f"signal.signal(signal.{name}, lambda *a: (print('caught', flush=True), sys.exit(0)))\n"
+  # A handler landing inside `print('ready')` finds buffered stdout busy, so it writes to fd 1
+  code = (f"import os, signal, sys, time\n"
+    f"signal.signal(signal.{name}, lambda *a: (os.write(1, b'caught'), sys.exit(0)))\n"
     "print('ready', flush=True)\n"
     "while True: time.sleep(0.1)\n") # a short sleep, as a long one hears no Ctrl+Break
   proc = start([PY, "-c", code], group=True)
