@@ -1,5 +1,11 @@
 # Changes `xaeian`
 
+## `1.2.5` Plot
+
+- Fix: `xn plot` reads CSV files as loggers and spreadsheets save them
+- Fix: `plot` draws and zooms a million samples at once
+- Fix: `plot.columns` keeps `phase_A`, `phase_B`, `phase_C` as names
+
 ## `1.2.4` Logs
 
 - `cli`: one palette, every message opens with a word

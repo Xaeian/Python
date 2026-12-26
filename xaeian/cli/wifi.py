@@ -13,7 +13,7 @@ from ..files import JSON
 from ..log import Print
 from ..colors import grey, fmt_count, fmt_path
 from .args import make_parser, add_help
-from .palette import fmt_name
+from .palette import fmt_name, fmt_network
 
 p = Print()
 
@@ -29,7 +29,8 @@ def _run(cmd:list[str]) -> str|None:
 def _windows() -> list[dict[str, Any]]:
   out = _run(["netsh", "wlan", "show", "profiles"])
   if not out: return []
-  profiles = re.findall(r":\s*(.+)", out)
+  # Up to the line end: a heading closes with a colon, and what stands below is no network
+  profiles = re.findall(r":(.+)", out)
   profiles = [p.strip() for p in profiles if p.strip()]
   results = []
   for ssid in profiles:
@@ -131,7 +132,8 @@ def main() -> None:
     p.wrn("No saved Wi-Fi networks found")
   else:
     for n in networks:
-      p.dot(f"{fmt_name(n['ssid'])} {n['password'] or grey('(open)')}")
+      if n["password"]: p.dot(f"{fmt_network(n['ssid'])} {n['password']}")
+      else: p.dot(grey(f"{n['ssid']} (open)"))
     has_pw = sum(1 for n in networks if n["password"])
     p.ok(f"Found {fmt_count(len(networks), 'network')}, {fmt_count(has_pw, 'password')}")
   if args.output:

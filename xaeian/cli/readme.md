@@ -51,9 +51,14 @@ xn plot log.csv -o log.png
 xn plot log.csv --dark
 ```
 
-The first column is x: numbers, or ISO time as `CSV.add_row` writes it.
+The first column is x: numbers, or time as `CSV.add_row` and spreadsheets write it, `11.12.2026 14:03`.
+Row counters and text pass x on to the first time column, else to row numbers.
 A header carries its unit, `vout_V` or `Vout [V]`, and columns sharing a unit share a panel.
-Empty or garbled cells become gaps. A `;` file may use a decimal comma.
+Notes may stand above the header, and units on a row below it.
+Rows taking channels by turns draw one line per channel.
+A first column `Series` names each row's run and passes x on to later columns.
+Empty or garbled cells become gaps.
+Spreadsheet exports read too: UTF-16 or Windows-1250, `;` with decimal comma.
 Requires `pip install xaeian[plot]`.
 
 ## `commit`: Commit and push

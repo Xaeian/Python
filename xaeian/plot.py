@@ -5,6 +5,7 @@ Minimal fluent matplotlib wrapper for CLI time-series plotting.
 
 Traces are stored as dicts, the figure is built on `show()`/`save()`.
 Stacked panels share the x-axis and datetime axes format themselves.
+A line of more samples than pixels draws, on every view, the band each pixel column covers.
 Labels carry their unit: `"Voltage [V]"` or `("Voltage", "V")`.
 `columns()` turns a table into a waveform, one panel per unit: headers may be `vout_V`.
 `.fig`/`.axes` escape to raw matplotlib.
@@ -33,6 +34,7 @@ try:
   import matplotlib
   import matplotlib.pyplot as plt
   import matplotlib.dates as mdates
+  import matplotlib.lines
   import matplotlib.ticker
   import numpy as np
 except ModuleNotFoundError as e:
@@ -124,6 +126,66 @@ def _setup_date_axis(ax):
   loc = mdates.AutoDateLocator()
   ax.xaxis.set_major_locator(loc)
   ax.xaxis.set_major_formatter(_SmartDateFormatter())
+
+#--------------------------------------------------------------------------------------- Dense line
+
+# Past this many samples a line draws what its view needs: Agg takes seconds over every sample
+# and runs out of cells zoomed in on noise
+_DENSE = 10_000
+
+class _DenseLine(matplotlib.lines.Line2D):
+  """
+  A line of more samples than pixels, drawn from the samples its view needs.
+
+  Each pixel column keeps its first and last sample, and where its lowest and its highest
+  value begin and end, in their order: a dense stretch is the band it covers,
+  a spike of one sample stands out, and a level held keeps both its corners.
+  A view of six samples a column or fewer, an X that turns back or a log X draw whole.
+  """
+  def __init__(self, ax:plt.Axes, x, y, **kw):
+    ax.xaxis.update_units(x)
+    ax.yaxis.update_units(y)
+    # Every sample, apart from `_x` and `_y`, where `Line2D` keeps the ones it draws
+    self._sample_x = np.asarray(ax.xaxis.convert_units(x), float)
+    self._sample_y = np.asarray(ax.yaxis.convert_units(y), float)
+    self._gaps = np.cumsum(np.isnan(self._sample_y)) # empty cells up to each sample
+    self._rising = bool(np.all(self._sample_x[1:] >= self._sample_x[:-1]))
+    self._shown: tuple|None = None # view and width the drawn samples were taken for, or all
+    super().__init__(self._sample_x, self._sample_y, **kw)
+
+  def draw(self, renderer):
+    """Draw, after taking the samples anew when the view, its width or its scale changed."""
+    ax = self.axes
+    shown = None
+    if self._rising and ax.get_xscale() == "linear":
+      shown = (*sorted(ax.get_xlim()), max(1, round(ax.bbox.width)))
+    if shown != self._shown:
+      self._shown = shown
+      self.set_data(*(self._view(*shown) if shown else (self._sample_x, self._sample_y)))
+    super().draw(renderer)
+
+  def _view(self, lo:float, hi:float, width:int) -> tuple[np.ndarray, np.ndarray]:
+    """Samples from `lo` to `hi` that `width` pixel columns show, a NaN where the line breaks."""
+    xs = self._sample_x
+    i0 = max(int(np.searchsorted(xs, lo)) - 1, 0) # the line comes in from the one before
+    i1 = min(int(np.searchsorted(xs, hi, "right")) + 1, len(xs)) # and goes on to the next
+    x, y = xs[i0:i1], self._sample_y[i0:i1]
+    if len(y) <= 6 * width: return x, y
+    column = np.clip(np.floor((x - lo) * (width / (hi - lo))), -1, width)
+    starts = np.flatnonzero(np.diff(column, prepend=-2)) # first sample of each column
+    count = np.diff(starts, append=len(y))
+    at = np.arange(len(y))
+    none = len(y) # index of no sample
+    # First and last sample of each column where `mask` holds
+    def ends(mask:np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+      return (np.minimum.reduceat(np.where(mask, at, none), starts),
+        np.maximum.reduceat(np.where(mask, at, -1), starts))
+    low = np.repeat(np.fmin.reduceat(y, starts), count)
+    high = np.repeat(np.fmax.reduceat(y, starts), count)
+    keep = np.concatenate([*ends(~np.isnan(y)), *ends(y == low), *ends(y == high)])
+    keep = np.unique(keep[(keep >= 0) & (keep < none)])
+    gaps = np.flatnonzero(np.diff(self._gaps[i0 + keep])) + 1 # empty cells between two kept
+    return np.insert(x[keep], gaps, np.nan), np.insert(y[keep], gaps, np.nan)
 
 #------------------------------------------------------------------------------------------- Themes
 
@@ -291,20 +353,22 @@ class Plot:
     A header names its unit as `"Name [unit]"` or as a `"name_unit"` suffix that is a known unit.
     Columns sharing a unit share a panel, so `vin_V` and `vout_V` overlay
     while `load_mA` stacks below; a column without a unit gets a panel of its own.
+    A letter that names no unit, as in `phase_B`, makes `phase_A` and `phase_C` names too.
     `**kw` → every `line()`.
 
     Example:
       >>> Plot().columns({"time_s": t, "vin_V": vin, "vout_V": vout, "load_mA": i}).show()
     """
     if x is None: x = next(iter(data), None)
+    labels = {name: _parse_column(name) for name in data if name != x}
+    lettered = {name[:-2] for name, (_, unit) in labels.items() if name[-2:-1] == "_" and not unit}
+    for name in labels:
+      if name[-2:-1] == "_" and name[:-2] in lettered: labels[name] = (name, "")
     groups: dict[str, list[str]] = {} # unit → columns, a unit-less column keyed by its name
-    for name in data:
-      if name == x: continue
-      unit = _parse_column(name)[1]
-      groups.setdefault(unit or name, []).append(name)
+    for name, (_, unit) in labels.items(): groups.setdefault(unit or name, []).append(name)
     for i, names in enumerate(groups.values()):
       if i: self.panel()
-      for name in names: self.line(data[x], data[name], _parse_column(name), **kw)
+      for name in names: self.line(data[x], data[name], labels[name], **kw)
     if self._xlabel is None: self.xlabel(_fmt_label(*_parse_column(x)))
     return self
 
@@ -451,7 +515,10 @@ class Plot:
           kw["color"] = PALETTE[color_idx % len(PALETTE)]
           tr["kw"]["color"] = kw["color"] # persist for `_apply_axis`
         color_idx += 1
-      if kind == "line": ax.plot(tr["x"], tr["y"], **kw)
+      if kind == "line" and len(tr["y"]) > _DENSE:
+        ax.add_line(_DenseLine(ax, tr["x"], tr["y"], **kw))
+        ax.autoscale_view()
+      elif kind == "line": ax.plot(tr["x"], tr["y"], **kw)
       elif kind == "scatter":
         c = kw.pop("color", None)
         if c: kw["c"] = c # scatter uses `c` not `color`

@@ -9,13 +9,14 @@ so a new message reads like the old ones and no color stands for two kinds:
 - teal: a file or folder, read or written, through `fmt_path`
 - blue: a quantity, a count through `fmt_count` or a measure such as `12.3MB`
 - lime: the width of a table, its count of columns
-- sky: a name of a column, host, network, extra, release or tag; several through `fmt_list`
+- sky: a name of a column, host, extra, release or tag; several through `fmt_list`
 - violet: a branch; gold: a commit; cyan: a tool
 - cream: a handle through `fmt_id`; grey: the ground and notes
 
-Three things keep colors of their own: a command through `fmt_cmd`, `xn` gold in it,
+Four things keep colors of their own: a command through `fmt_cmd`, `xn` gold in it,
 the drawing of `xn tree`, which shows a folder as a console does,
-and the list of `xn commit`: a path plain, then `new` cream, `changed` grey or `deleted` salmon.
+the list of `xn commit`: a path plain, then `new` cream, `changed` grey or `deleted` salmon,
+and the list of `xn wifi`: a network cream, its password plain, an open one grey as a whole.
 """
 
 from ..colors import Color as c, fmt_count
@@ -30,3 +31,4 @@ def fmt_name(name:object) -> str: return f"{c.SKY}{name}{c.END}"
 def fmt_branch(name:str) -> str: return f"{c.VIOLET}{name}{c.END}"
 def fmt_sha(commit:str) -> str: return f"{c.GOLD}{commit[:7]}{c.END}"
 def fmt_tool(name:str) -> str: return f"{c.CYAN}{name}{c.END}"
+def fmt_network(name:str) -> str: return f"{c.CREAM}{name}{c.END}"
