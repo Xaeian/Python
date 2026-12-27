@@ -47,3 +47,16 @@ def an_open_network_fades_beside_one_with_a_password(monkeypatch, capsys):
   out = capsys.readouterr().out
   assert f"{c.CREAM}Alpha{c.END} secret\n" in out
   assert f"{c.GREY}Cafe (open){c.END}\n" in out
+
+def a_report_is_closed_under_the_name_it_was_saved_as(monkeypatch, capsys, tmp_path):
+  """`-o passwords` lands in `passwords.json`, and that is the file others must not read."""
+  monkeypatch.setattr(wifi, "wifi_passwords", lambda: [{"ssid": "Alpha", "password": "secret"}])
+  monkeypatch.setattr(wifi.platform, "system", lambda: "Linux")
+  monkeypatch.setattr(sys, "argv", ["xn wifi", "-o", str(tmp_path / "passwords")])
+  closed = []
+  monkeypatch.setattr(wifi.os, "chmod", lambda path, mode: closed.append((path, mode)))
+  wifi.main()
+  assert (tmp_path / "passwords.json").exists()
+  path, mode = closed[-1]
+  assert path.endswith("passwords.json") and mode == 0o600
+  assert "passwords.json" in capsys.readouterr().out

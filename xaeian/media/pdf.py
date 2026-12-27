@@ -10,7 +10,7 @@ Text goes on with PyMuPDF, AGPL, so it comes with an extra of its own: `xaeian[p
 import itertools, logging, os, subprocess, threading
 from contextlib import contextmanager
 from io import BytesIO
-from typing import Literal, NoReturn, Sequence
+from typing import Any, Literal, NoReturn, Sequence
 from ..extras import MissingExtra, absent
 from ..files import FILE
 from ..cmd import which
@@ -20,6 +20,7 @@ _tmp_seq = itertools.count() # a fixed temp name could sit on a file we do not o
 
 try:
   from pypdf import PdfReader, PdfWriter
+  from pypdf.generic import IndirectObject, NullObject
 except ModuleNotFoundError as e:
   if not absent(e, "pypdf"): raise
   raise MissingExtra("Install with: pip install xaeian[media]") from e
@@ -54,6 +55,11 @@ def _quiet():
       yield
     finally:
       log.setLevel(level)
+
+def _entry(holder:dict, key:str, kind:type) -> Any:
+  """What lies under `key`, or an empty `kind`: in a PDF `null` is as good as no key."""
+  value = holder[key] if key in holder else None # `get` would return the reference itself
+  return value if isinstance(value, kind) else kind()
 
 #----------------------------------------------------------------------------------------- Compress
 
@@ -133,19 +139,76 @@ def pdf_scrub_metadata(src:str, dst:str|None=None, inplace:bool=False) -> str:
   """
   Rebuild a PDF with an empty document info dictionary.
 
-  Pages are copied whole, so anything riding on a page (annotations, embedded files) is kept:
+  Pages are copied whole, with their bookmarks and form fields,
+  so anything riding on a page (annotations, embedded files) is kept:
   this clears the document info, it does not strip every trace of provenance.
+  Where a bookmark, a field or a link is damaged, only the pages are copied.
   `dst=None` → `-nometa` suffix beside the source, or the source itself when `inplace`.
   """
   src = require_file(src, "PDF")
-  reader = PdfReader(src)
-  writer = PdfWriter()
-  for page in reader.pages:
-    writer.add_page(page)
+  with _quiet():
+    reader, writer = PdfReader(src), PdfWriter()
+    try:
+      for page in reader.pages: # `append` stops at the `null` a deleted note leaves behind
+        notes = _entry(page, "/Annots", list)
+        notes[:] = [note for note in notes if isinstance(note.get_object(), dict)]
+      writer.append(reader)
+      writer.write(BytesIO()) # a trial: a damaged named place goes in and will not come out
+    except Exception:
+      writer = PdfWriter()
+      for page in PdfReader(src).pages: writer.add_page(page)
   writer.add_metadata({})
   return _write(writer, resolve_dst(src, dst, inplace, "nometa"))
 
 #---------------------------------------------------------------------------------------- Structure
+
+def _annots(page:dict) -> set[int]:
+  """Object numbers of the links, notes and form fields lying on a page."""
+  return {ref.idnum for ref in _entry(page, "/Annots", list) if isinstance(ref, IndirectObject)}
+
+def _drop_empty(fields:list) -> None:
+  """Take emptied fields off a form's list, and a parent once nothing under it is left."""
+  for ref in list(fields):
+    field = ref.get_object()
+    if not isinstance(field, dict): field = {} # the `null` a deleted field leaves behind
+    kids = _entry(field, "/Kids", list)
+    if kids:
+      _drop_empty(kids)
+      if not kids: field.clear()
+    if not field: fields.remove(ref)
+
+def _listed_only(writer:PdfWriter) -> PdfWriter:
+  """
+  The same document without the pages missing from its page list.
+
+  A page left out still lands in the file when a link, a button or a form field leads to it,
+  and a page taken out always does: no viewer shows it, and anyone who digs can read it.
+  What was typed on it is kept by the form, so a field goes with the last page that shows it.
+  """
+  whole = BytesIO()
+  writer.write(whole)
+  reader = PdfReader(whole)
+  shown, hidden = set(), set()
+  for page in reader.pages:
+    shown |= {page.indirect_reference.idnum} | _annots(page)
+  for number in range(1, reader.trailer["/Size"]):
+    obj = reader.get_object(number)
+    if not isinstance(obj, dict): continue
+    if obj.get("/Type") == "/Page" and number not in shown: hidden |= {number} | _annots(obj)
+    # A deleted bookmark, or part of an article, leaves `null` in its chain: copying stops at one
+    for key in ("/Next", "/Prev", "/N", "/V"):
+      if key in obj and isinstance(obj[key], NullObject): del obj[key]
+  if not hidden: return writer
+  # Two pages may share a note, and a damaged list of notes may lead to a font they all use
+  gone = [obj for obj in map(reader.get_object, hidden - shown)
+    if isinstance(obj, dict) and ("/Rect" in obj or obj.get("/Type") == "/Page")]
+  typed = any(obj.get("/Subtype") == "/Widget" for obj in gone)
+  for obj in gone: obj.clear()
+  if typed:
+    form = _entry(reader.root_object, "/AcroForm", dict)
+    form.pop("/XFA", None) # a second record of the form, its values included
+    for key in ("/Fields", "/CO"): _drop_empty(_entry(form, key, list))
+  return PdfWriter(clone_from=reader) # copies what the root leads to, so not what the page held
 
 def pdf_merge(paths:Sequence[str], dst:str) -> str:
   """Merge PDFs into one, pages in the order `paths` are given."""
@@ -166,7 +229,8 @@ def pdf_insert(
   """
   Insert the pages of `insert` into `src` before its page `at`, 1-based.
 
-  The `replace` pages from there are taken out.
+  The `replace` pages from there are taken out, along with what was typed in their form fields.
+  The title of a bookmark to one stays, and so does a picture's text for screen readers.
   The bookmarks, links and info of `src` stay, and the links of `insert` come along.
   Its bookmarks stay behind: they would follow the last of `src`, out of page order.
   `dst=None` → `-merged` suffix beside the source, or the source itself when `inplace`.
@@ -180,6 +244,7 @@ def pdf_insert(
     writer.merge(at - 1, insert, import_outline=False)
     for _ in range(replace):
       writer.remove_page(at - 1 + added)
+    if replace: writer = _listed_only(writer)
     return _write(writer, resolve_dst(src, dst, inplace, "merged"))
 
 def pdf_page_count(src:str) -> int:
@@ -196,7 +261,8 @@ def pdf_split(src:str, dst_dir:str, prefix:str="page") -> list[str]:
   for i, page in enumerate(PdfReader(src).pages, 1):
     writer = PdfWriter()
     writer.add_page(page)
-    created.append(_write(writer, os.path.join(dst_dir, f"{prefix}_{i:03d}.pdf")))
+    out_path = os.path.join(dst_dir, f"{prefix}_{i:03d}.pdf")
+    created.append(_write(_listed_only(writer), out_path))
   return created
 
 #-------------------------------------------------------------------------------------------- Pages
@@ -245,7 +311,7 @@ def pdf_extract(src:str, dst:str, pages:str|int|Sequence[str|int]) -> str:
   writer = PdfWriter()
   for i in indices:
     writer.add_page(reader.pages[i])
-  return _write(writer, os.path.abspath(dst))
+  return _write(_listed_only(writer), os.path.abspath(dst))
 
 #--------------------------------------------------------------------------------------------- Text
 
@@ -289,9 +355,14 @@ def pdf_add_text(
   src = require_file(src, "PDF")
   out_path = resolve_dst(src, dst, inplace, "text")
   doc = pymupdf.open(src)
+  # Named alone, a built-in font writes Latin-1 and `ł` comes out as a dot: then it goes in whole
+  font = pymupdf.Font(fontname).buffer if any(ord(char) > 255 for char in text) else None
+  name = f"{fontname}-whole" if font else fontname
   for i in range(doc.page_count):
     if pages is None or i in pages:
-      doc[i].insert_text(pos, text, fontname=fontname, fontsize=fontsize, color=color)
+      page = doc[i]
+      if font: page.insert_font(fontname=name, fontbuffer=font)
+      page.insert_text(pos, text, fontname=name, fontsize=fontsize, color=color)
   # PyMuPDF cannot save over the file it opened
   if out_path == src:
     base, ext = os.path.splitext(src)

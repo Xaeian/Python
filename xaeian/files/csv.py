@@ -145,8 +145,14 @@ class CSV:
     # Appends in place rather than through the atomic `FILE.save`, so it resolves its own path
     path = PATH.resolve(PATH.ensure_suffix(path, ".csv"), read=False)
     DIR.ensure(path, is_file=True)
-    file_exists = os.path.isfile(path) and os.path.getsize(path) > 0
+    size = os.path.getsize(path) if os.path.isfile(path) else 0
+    file_exists = size > 0
     with open(path, "a", newline="", encoding=cfg.encoding) as csv_file:
+      # An editor may leave the last line without its end, and the new row would run on in it
+      with open(path, "rb") as f:
+        f.seek(max(size - 4, 0))
+        tail = f.read().decode(cfg.encoding, "ignore").strip("\ufeff")
+      if tail and tail[-1] not in "\r\n": csv_file.write("\r\n")
       if isinstance(datarow, dict):
         if file_exists:
           with open(path, "r", newline="", encoding=CSV._read_encoding(cfg.encoding)) as f:

@@ -2,7 +2,7 @@
 
 """Time: parsing, interval arithmetic, timezone-aware formatting, rounding."""
 
-import re, time
+import copy, pickle, re, time
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 import pytest, tzlocal
@@ -229,6 +229,12 @@ def copy_equals_but_is_new_object():
   t = Time("2025-03-01 12:00:00")
   c = t.copy()
   assert c == t and c is not t
+
+def copy_and_pickle_give_the_same_time_back():
+  """Both hand the constructor the bytes a `datetime` is stored as."""
+  t = Time("2025-03-01 12:00:00")
+  for twin in (copy.copy(t), copy.deepcopy(t), pickle.loads(pickle.dumps(t))):
+    assert twin == t and type(twin) is Time
 
 def time_to_passes_through_none_and_blank():
   assert time_to(None, "iso") is None

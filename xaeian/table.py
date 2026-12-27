@@ -30,10 +30,11 @@ def _all_cols(rows:Rows) -> set[str]:
     out.update(r.keys())
   return out
 
-def _safe_sort_key(v:Any) -> Any:
-  """Wrap value so mixed types compare by type name first, then by value."""
-  if isinstance(v, (tuple, list)): return tuple(_safe_sort_key(x) for x in v)
-  return (type(v).__name__, v)
+def _safe_sort_key(v:Any, reverse:bool) -> Any:
+  """Wrap value so `None` lands last either way, and mixed types compare by type name first."""
+  if isinstance(v, (tuple, list)): return tuple(_safe_sort_key(x, reverse) for x in v)
+  kind = "number" if isinstance(v, (int, float)) else type(v).__name__
+  return ((v is None) != reverse, kind, v)
 
 def _getter(key:Key) -> Callable[[dict], Any]:
   if isinstance(key, str):
@@ -108,7 +109,7 @@ def sort_by(rows:Rows, key:Key, *, reverse:bool=False) -> Rows:
   try:
     return sorted(has, key=fn, reverse=reverse) + nah
   except TypeError:
-    return sorted(has, key=lambda r: _safe_sort_key(fn(r)), reverse=reverse) + nah
+    return sorted(has, key=lambda r: _safe_sort_key(fn(r), reverse), reverse=reverse) + nah
 
 def unique(rows:Rows, key:Key|None=None) -> Rows:
   """Deduplicate rows keeping first occurrence, `key=None` compares the full row."""

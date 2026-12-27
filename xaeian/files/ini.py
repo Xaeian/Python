@@ -32,7 +32,7 @@ class INI:
     if value is None: return ""
     if isinstance(value, bool): return "true" if value else "false"
     if isinstance(value, int): return str(value)
-    if isinstance(value, float): return repr(value)
+    if isinstance(value, float): return repr(float(value)) # numpy's own `repr` names its type
     if isinstance(value, str):
       if "\n" in value or "\r" in value: raise ValueError("Newline in INI value")
       s = value.replace("\\", r"\\").replace('"', r'\"')
@@ -96,7 +96,7 @@ class INI:
     ini: dict[str, Any] = {}
     section: str|None = None
     for raw in lines:
-      line = raw.strip()
+      line = raw.removeprefix("\ufeff").strip() # a mark Notepad's "UTF-8 with BOM" puts first
       if not line or line[0] in ";#": continue
       if line.startswith("[") and "]" in line:
         section = line[1:line.index("]")].strip()

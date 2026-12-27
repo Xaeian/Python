@@ -13,7 +13,7 @@ Lightweight tabular operations on `list[dict]`: pandas-free.
 ```py
 from xaeian.table import where, select, rename, sort_by, aggregate, join, pluck
 
-rows = CSV.load("data")
+rows = CSV.load("data", types={"age": int, "salary": float})
 
 where(rows, lambda r: r["status"] == "active")
 select(rows, "name", "age", "email")

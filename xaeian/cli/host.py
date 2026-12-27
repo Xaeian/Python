@@ -42,7 +42,8 @@ def _show(host:str, port:int) -> int:
     p.wrn(f"Host {fmt_name(host)} not recorded")
     return 1
   p.inf(f"Host {fmt_name(host)} recorded {grey(f'({kind})')}")
-  p.tip(f"Drop it with: {fmt_cmd(f'xn host {host} --drop')}")
+  entry = host if port == 22 else f"{host} -p {port}"
+  p.tip(f"Drop it with: {fmt_cmd(f'xn host {entry} --drop')}")
   return 0
 
 #----------------------------------------------------------------------------------------- Commands

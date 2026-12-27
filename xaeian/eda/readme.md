@@ -10,7 +10,7 @@ from xaeian.eda.ee import E6, E12, E24, expand_series
 from xaeian.eda.ee import RDIV, AOZ1282, MC34063, LM317, LM337
 
 # Expand resistor series across decades
-expand_series(E12, decades=(1, 10, 100)) # [1.0, 1.2, ..., 82.0]
+expand_series(E12, decades=(1, 10, 100)) # [1.0, 1.2, ..., 820.0]
 
 # Direct calculation
 AOZ1282(5.6, 1.0)  # 5.28V
@@ -18,7 +18,7 @@ RDIV(10, 10)       # 1.65V
 
 # Find R1/R2 for target voltage
 AOZ1282.find(3.3)
-# [(3.3, 1.0, 3.44), (6.8, 2.2, 3.27), ...]
+# [(7.5, 2.4, 3.3), (75.0, 24.0, 3.3), ...]
 
 MC34063.find(5.0, tolerance=0.05, limit=3)
 

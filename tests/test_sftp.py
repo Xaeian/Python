@@ -2,13 +2,14 @@
 
 """SFTP client: host-key policy, symlink handling, and destructive-action guards."""
 
-import errno
+import errno, re
 import stat as statmod
 import threading
 import pytest
 
 paramiko = pytest.importorskip("paramiko", reason="SFTP needs the [sftp] extra")
 
+from xaeian.cli import host
 from xaeian.net import sftp as sftpmod
 from xaeian.net.sftp import SFTP
 
@@ -137,6 +138,14 @@ def forget_drops_only_the_given_host(monkeypatch, tmp_path):
   assert "b.example" in left and "a.example" not in left
   assert SFTP.forget("b.example", port=2222) is True
   assert store.read_text(encoding="utf-8") == ""
+
+def the_hint_to_drop_a_key_names_the_port_it_is_kept_under(monkeypatch, capsys):
+  """Without its port `xn host` looks for another entry and finds none."""
+  monkeypatch.setattr(SFTP, "recorded", lambda *a: "ssh-ed25519")
+  host._show("b.example", 2222)
+  host._show("a.example", 22)
+  out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+  assert "xn host b.example -p 2222 --drop" in out and "xn host a.example --drop" in out
 
 def trust_store_drops_lines_paramiko_cannot_read(monkeypatch, tmp_path):
   store = tmp_path / "kh"

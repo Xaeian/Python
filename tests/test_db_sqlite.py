@@ -34,6 +34,13 @@ def bad_sql_raises_database_error(db):
   with pytest.raises(DatabaseError):
     db.get_value("SELECT * FROM does_not_exist")
 
+def debug_shows_a_query_that_reads_as_well(db, capsys):
+  db.debug = True
+  db.get_rows("SELECT 1")
+  db.get_dicts("SELECT 2 AS n")
+  out = capsys.readouterr().out
+  assert "get_rows: SELECT 1" in out and "get_dicts: SELECT 2" in out
+
 #--------------------------------------------------------------------------------------------- CRUD
 
 def insert_returning_gives_back_the_new_id(db):

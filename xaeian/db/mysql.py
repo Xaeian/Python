@@ -89,15 +89,16 @@ class MysqlDatabase(AbstractDatabase):
     import pymysql
     name = name or self.db_name
     if not name: return False
-    conn = self._admin_conn()
+    conn = None
     try:
+      conn = self._admin_conn()
       with conn.cursor() as cur:
         cur.execute("SHOW DATABASES")
         return name in [row[0] for row in cur.fetchall()]
     except pymysql.Error as e:
       self._err("has_database", e)
     finally:
-      conn.close()
+      if conn: conn.close()
 
   #----------------------------------------------------------------------------------------- Upsert
 

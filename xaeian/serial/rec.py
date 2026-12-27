@@ -18,6 +18,7 @@ Example:
 """
 
 import re, time, threading
+from typing import Self
 from .port import SerialPort
 from ..colors import Color as c
 
@@ -214,7 +215,7 @@ class Recorder(SerialPort):
     """Stop the reader before closing: the thread owns the connection while it runs."""
     if self.stop(): super().disconnect()
 
-  def __enter__(self) -> "Recorder":
+  def __enter__(self) -> Self:
     self.start()
     return self
 

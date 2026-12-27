@@ -241,7 +241,11 @@ def strip_comments(
   return "".join(chunk for kind, chunk in parts if kind != "comment")
 
 def strip_comments_c(text:str) -> str:
-  """Strip C/C++/Java/JavaScript comments (`//` and `/* */`)."""
+  """
+  Strip C/C++/Java/JavaScript comments (`//` and `/* */`).
+
+  Only `"` opens a string, so a C `'"'` or a JavaScript `'http://'` is misread.
+  """
   return strip_comments(text, line="//", block=("/*", "*/"), quotes='"', esc="\\")
 
 def strip_comments_sql(text:str) -> str:

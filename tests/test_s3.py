@@ -374,6 +374,16 @@ def every_response_gets_drained(wire):
   client.remove("cdn/a.txt")
   assert conn.undrained() == []
 
+def a_connection_cut_in_mid_request_serves_the_next_one(wire, monkeypatch):
+  """`http.client` refuses whatever follows a request it never read the answer to."""
+  client, conn = wire
+  def cut(*a, **kw): raise ConnectionResetError("cut")
+  monkeypatch.setattr(conn, "request", cut)
+  monkeypatch.setattr(s3mod.http.client, "HTTPSConnection", lambda *a, **kw: Conn(conn.objects))
+  with pytest.raises(ConnectionResetError):
+    client.stat("cdn/a.txt")
+  assert client.stat("cdn/a.txt").st_size == 3
+
 #------------------------------------------------------------------------------------------ Signing
 
 SIGNED = (
@@ -512,6 +522,28 @@ def sync_pull_fetches_again_when_the_local_copy_was_edited(wire, tmp_path):
   (tmp_path / "a.txt").write_bytes(b"xyz")
   assert ("get", "a.txt") in client.sync_pull("cdn", str(tmp_path))
   assert (tmp_path / "a.txt").read_bytes() == b"abc"
+
+def sync_pull_delete_removes_what_the_store_no_longer_has(wire, tmp_path):
+  client, _ = wire
+  (tmp_path / "old.txt").write_bytes(b"old")
+  assert ("delete", "old.txt") in client.sync_pull("cdn", str(tmp_path), delete=True)
+  assert not (tmp_path / "old.txt").exists()
+
+def sync_pull_delete_stands_down_when_nothing_is_under_the_prefix(wire, tmp_path):
+  """A mistyped prefix lists just as an empty one does, and would wipe the local folder."""
+  client, _ = wire
+  (tmp_path / "a.txt").write_bytes(b"abc")
+  assert client.sync_pull("cnd", str(tmp_path), delete=True) == []
+  assert (tmp_path / "a.txt").read_bytes() == b"abc"
+
+def sync_pull_delete_goes_on_when_the_filter_passes_nothing_remote(wire, tmp_path):
+  """The prefix holds files, so it is not a mistyped one."""
+  client, _ = wire
+  (tmp_path / "old.log").write_bytes(b"old")
+  actions = client.sync_pull("cdn", str(tmp_path), delete=True,
+    filter=lambda p: p.endswith(".log"))
+  assert actions == [("delete", "old.log")]
+  assert not (tmp_path / "old.log").exists()
 
 def a_filter_prunes_the_local_side_as_it_prunes_the_remote(wire, tmp_path):
   """

@@ -492,6 +492,8 @@ class KiCad:
     """
     Generate BOM CSV, optionally formatted for a contractor.
 
+    With nothing left to order it removes the file an earlier run wrote,
+    and without a schematic it touches none.
     `GPN` set and not '-' overrides `Code` in the Eurocircuits BOM.
     In the general BOM it becomes a trailing column whenever any row carries it.
     Depopulation is per-production, the component stays populated in KiCad:
@@ -501,16 +503,18 @@ class KiCad:
     `replace`: `{code | (manufacturer, code): {field: value}}`,
     any field except `Reference` and `Count`.
     """
-    if not self.rows:
+    if not self.rows and not self.has_sch:
       self.log.wrn("BOM skipped: no schematic in the project")
       return
     tag = re.sub(r"[^a-z0-9]", "", contractor.lower())
+    if not suffix: suffix = {"jlcpcb": "jlcpcb-bom", "eurocircuits": "eurocir-bom"}.get(tag, "bom")
     # Copy: replacements edit rows in place, `self.rows` has to survive for the next call
     rows = [dict(r) for r in self.rows]
     dnp = set(self._dnp_refs(dnp_ref, dnp_part, dnp_package))
     rows = _filter_dnp(rows, list(dnp), ref_field="Reference")
     if not rows:
-      self.log.wrn("BOM skipped: every component was depopulated")
+      self._save_csv([], suffix)
+      self.log.wrn("BOM skipped: every component is depopulated or has no `Code`")
       return
     rows = self._replace_parts(rows, _as_dict(replace or {}, "replace"))
     if tag == "jlcpcb":
@@ -522,7 +526,6 @@ class KiCad:
         "Package": "Footprint",
         "LCSC": "JLCPCB Part #",
       })
-      if not suffix: suffix = "jlcpcb-bom"
     elif tag == "eurocircuits":
       for r in rows:
         gpn = str(r.get("GPN", "")).strip()
@@ -534,7 +537,6 @@ class KiCad:
         "Value", "Package", "Description",
       )
       rows = rename(rows, {"Code": "MPN"})
-      if not suffix: suffix = "eurocir-bom"
     else:
       has_lcsc = any(str(r.get("LCSC", "")).strip() for r in rows)
       has_gpn = any(str(r.get("GPN", "")).strip() not in ("", "-") for r in rows)
@@ -545,7 +547,6 @@ class KiCad:
       if has_lcsc: cols.append("LCSC")
       if has_gpn: cols.append("GPN")
       rows = select(rows, *cols)
-      if not suffix: suffix = "bom"
     self._save_csv(rows, suffix)
     note = f", {len(dnp)} refs depopulated" if dnp else ""
     self.log.inf(f"BOM ready: {len(rows)} lines{note}")
@@ -800,12 +801,11 @@ class KiCad:
         if os.path.exists(pro_tmp): FILE.remove(pro_tmp)
 
   def zip_prod(self, version:str="") -> None:
-    """ZIP entire produce folder, so call it after every other export."""
+    """ZIP the produce folder, its earlier ZIPs left out, so call it after every other export."""
     if version: version = "-" + version
-    DIR.zip(
-      self.produce_path,
-      self.produce_path + self.name + "-produce" + version + ".zip",
-    )
+    stem = self.name + "-produce"
+    earlier = DIR.file_list(self.produce_path, match=stem + "*.zip", shape="name", deep=False)
+    DIR.zip(self.produce_path, self.produce_path + stem + version + ".zip", blacklist=earlier)
 
   def ok(self) -> None:
     """Print where the production files landed."""

@@ -143,7 +143,7 @@ async with db.pool.acquire() as conn:
   await conn.copy_from_query("SELECT * FROM users", format="csv", header=True)
 ```
 
-SQLite uses a single persistent connection with WAL mode instead of pooling.
+SQLite does not pool: after `start()` it keeps one connection in WAL mode, before it each call opens its own.
 Sync backends don't use pooling: each query opens a new connection.
 
 ## Key-Value Store
@@ -261,6 +261,8 @@ Each driver's own form is written in one place, on the way into that driver:
 
 A `?` inside a quoted literal is left alone, so the jsonb `?` operator has to be written as
 `jsonb_exists()`.
+Both MySQL drivers and `psycopg2` read `%` themselves, so for them a literal one is doubled: `LIKE 'a%%'`.
+A pattern passed as a parameter needs none of that.
 
 ```py
 # Works on all backends

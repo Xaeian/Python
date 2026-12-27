@@ -18,9 +18,9 @@ Example:
   ...   response = sp.read()
 """
 
-import re
+import re, time
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import Protocol, Self
 
 from ..extras import MissingExtra, absent
 
@@ -115,7 +115,7 @@ class SerialPort:
 
   #---------------------------------------------------------------------------------------- Context
 
-  def __enter__(self) -> "SerialPort":
+  def __enter__(self) -> Self:
     self.connect()
     return self
 
@@ -243,6 +243,7 @@ class SerialPort:
     except Exception as e:
       self.print_error(f"Read error: {e}")
       if self.debug: raise
+      time.sleep(self.timeout) # a pulled cable fails at once, and a loop would flood the log
       return b""
 
   def read(
@@ -290,6 +291,7 @@ class SerialPort:
     except Exception as e:
       self.print_error(f"Read error: {e}")
       if self.debug: raise
+      time.sleep(self.timeout) # as in `_read_chunk`
       return None
     if self.address is not None: resp = self._check_address(resp)
     if not resp: return None

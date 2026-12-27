@@ -65,8 +65,8 @@ class Time(datetime):
 
   def __new__(cls, *args, **kwargs) -> Time:
     if not args and not kwargs: return cls._now()
-    if len(args) == 1 and not kwargs: return cls._parse(args[0])
-    return datetime.__new__(cls, *args, **kwargs)
+    if len(args) == 1 and not kwargs and not isinstance(args[0], bytes): return cls._parse(args[0])
+    return datetime.__new__(cls, *args, **kwargs) # bytes too: so `copy` and `pickle` rebuild one
 
   def __hash__(self) -> int:
     """Hashed in UTC, as equality compares: values that compare equal have to hash alike."""

@@ -61,6 +61,15 @@ def sort_by_orders_with_none_last():
   assert pluck(sort_by(data, "s"), "s") == [1, 3, None]
   assert pluck(sort_by(data, "s", reverse=True), "s") == [3, 1, None]
 
+@pytest.mark.parametrize("reverse, order", [
+  (False, [(1, 2), (1, None), (2.5, 0), (None, 1)]),
+  (True, [(2.5, 0), (1, 2), (1, None), (None, 1)]),
+])
+def sort_by_keeps_none_last_within_a_key_of_two_columns(reverse, order):
+  data = [{"a": a, "b": b} for a, b in ((None, 1), (1, None), (2.5, 0), (1, 2))]
+  rows = sort_by(data, lambda r: (r["a"], r["b"]), reverse=reverse)
+  assert [(r["a"], r["b"]) for r in rows] == order
+
 def sort_by_tolerates_mixed_types():
   assert pluck(sort_by([{"x": 1}, {"x": "a"}, {"x": 2}], "x"), "x") == [1, 2, "a"]
 

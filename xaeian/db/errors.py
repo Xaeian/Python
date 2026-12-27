@@ -7,7 +7,8 @@ class DatabaseError(RuntimeError):
   """
   Database operation failed, wrapping the driver exception.
 
-  Keeps `op` (method name), `cause`, `sql` and `params` of the failing call as attributes.
+  Keeps `op`, `cause`, `sql` and `params` of the failing call as attributes.
+  `op` is the method name, or `connect` and `commit` where one of those steps failed.
   The message carries `op`, `cause` and the SQL clipped to 200 chars, never `params`,
   so logging it cannot leak values.
   """

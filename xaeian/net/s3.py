@@ -366,8 +366,12 @@ class S3:
     # which plain SigV4 does not cover and S3 rejects.
     if length is not None: headers["content-length"] = str(length)
     url = f"{uri}?{canonical}" if canonical else uri
-    self._conn.request(method, url, body=body, headers=headers)
-    resp = self._conn.getresponse()
+    try:
+      self._conn.request(method, url, body=body, headers=headers)
+      resp = self._conn.getresponse()
+    except BaseException:
+      self._reset() # half a request is out, and `http.client` would refuse the next one for it
+      raise
     if resp.status < 400: return resp
     detail = resp.read()[:200].decode(errors="replace")
     where = key or self.bucket
@@ -743,7 +747,9 @@ class S3:
     Skip strategy: size, then the ETag against the local file's own digest,
     so a local edit that kept the size is seen and fetched again.
 
-    `delete` needs no guard against a partial listing, for the reason `sync_push` gives.
+    `delete` is refused when nothing is found under the prefix:
+    a mistyped one lists just as an empty one does, and would wipe the local folder.
+    It needs no guard against a partial listing, for the reason `sync_push` gives.
 
     Args:
       delete: Remove local files absent remotely, `filter` respected.
@@ -755,9 +761,10 @@ class S3:
     self._require_connected()
     root = Path(PATH.resolve(local, read=False))
     local_idx = local_index(local) if root.exists() else {}
-    remote_idx = self._index_remote(remote, filter=filter)
+    remote_idx = self._index_remote(remote) # whole: a filter must not make the prefix look empty
     actions: list[Action] = []
     for rel, rs in remote_idx.items():
+      if pruned(rel, filter): continue
       lpath = root / rel
       if lpath.exists() and _same(rs, lpath, lpath.stat().st_size):
         actions.append(("skip", rel)); continue
@@ -765,7 +772,9 @@ class S3:
       if not dry_run:
         self.get(f"{remote}/{rel}", str(lpath), preserve_mtime=True,
           callback=callback, _label=rel)
-    if delete:
+    if delete and not remote_idx:
+      if self.log: self.log.wrn("delete skipped: nothing found under the remote prefix")
+    elif delete:
       for rel in local_idx:
         if rel in remote_idx or pruned(rel, filter): continue
         actions.append(("delete", rel))

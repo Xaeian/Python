@@ -98,7 +98,8 @@ class PostgresAsyncDatabase(AbstractAsyncDatabase):
 
   async def start(self) -> None:
     """Eagerly create connection pool."""
-    await self._ensure_pool()
+    try: await self._ensure_pool()
+    except Exception as e: self._err("connect", e)
 
   async def close(self) -> None:
     """Close connection pool."""

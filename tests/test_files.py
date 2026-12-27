@@ -5,7 +5,7 @@ File submodule: PATH/FILE/DIR + INI/CSV/JSON/YAML round-trips,
 in both modes (global `file_context` and object-bound `Files`).
 """
 
-import os, json, threading, zipfile
+import os, sys, json, threading, zipfile
 import pytest
 from xaeian import file_context, Files, PATH, DIR, FILE, INI, CSV, JSON, YAML
 
@@ -300,6 +300,18 @@ def ini_repeated_section_continues_instead_of_starting_over():
   FILE.save("r.ini", "[s]\na = 1\n[t]\nb = 2\n[s]\nc = 3\n")
   assert INI.load("r") == {"s": {"a": 1, "c": 3}, "t": {"b": 2}}
 
+def ini_reads_past_a_bom():
+  """Notepad's "UTF-8 with BOM" puts one before the first section, which would go unseen."""
+  FILE.save("n.ini", b"\xef\xbb\xbf[s]\nv = 2\n")
+  assert INI.load("n") == {"s": {"v": 2}}
+
+def ini_writes_a_numpy_float_as_a_number():
+  """`numpy.float64` is a `float` whose `repr` reads `np.float64(1.5)`."""
+  class Float64(float):
+    def __repr__(self): return f"np.float64({float(self)})"
+  INI.save("f", {"v": Float64(1.5)})
+  assert INI.load("f") == {"v": 1.5}
+
 def ini_save_writes_inline_comment():
   INI.save("w", {"k": (5, "note")}) # (value, comment) tuple → trailing comment
   assert FILE.load("w.ini").strip() == "k = 5 # note"
@@ -361,6 +373,25 @@ def csv_add_row_dict_and_list_rows():
   assert CSV.load("e", types={"x": int, "y": int}) == [{"x": 1, "y": 2}, {"x": 3, "y": 4}]
   CSV.add_row("lst", [1, 2], header=["x", "y"]); CSV.add_row("lst", [3, 4])
   assert CSV.load("lst", types={"x": int, "y": int}) == [{"x": 1, "y": 2}, {"x": 3, "y": 4}]
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+@pytest.mark.parametrize("end", ["", "\n", "\r\n"])
+def csv_add_row_starts_a_line_of_its_own(encoding, end):
+  """An editor may leave the last line without its end, and the row would run on in it."""
+  FILE.save("open.csv", f"x,y{end or '\n'}1,2{end}".encode(encoding))
+  with file_context(encoding=encoding): CSV.add_row("open", [3, 4])
+  text = FILE.load("open.csv", binary=True).decode(encoding).replace("\ufeff", "")
+  assert text.split() == ["x,y", "1,2", "3,4"]
+  assert len(text.splitlines()) == 3 # and no blank one between them
+
+def csv_add_row_in_a_packed_app_reads_the_file_it_writes(tmp_path, monkeypatch):
+  """Reading a relative path starts in the PyInstaller bundle, and rows go beside the app."""
+  monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
+  monkeypatch.chdir(tmp_path)
+  with file_context(bundle=True, auto_resolve=False):
+    CSV.add_row("log", [1, 2])
+    CSV.add_row("log", [3, 4])
+  assert FILE.load("log.csv").split() == ["1,2", "3,4"]
 
 def csv_save_vectors_zips_and_rejects_mismatch():
   CSV.save_vectors("v", [1, 2], [3, 4], header=["a", "b"])

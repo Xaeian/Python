@@ -32,7 +32,7 @@ Color attrs are class-level, so override them in a subclass or per instance:
 from xaeian import Color
 
 class QuietPort(SerialPort):
-  COLOR_TIME = Color.CREMA
+  COLOR_TIME = Color.CREAM
   COLOR_INFO = Color.SKY
 
 # Or at runtime

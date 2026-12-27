@@ -53,15 +53,18 @@ class AbstractDatabase(DatabaseCore, ABC):
   def transaction(self) -> Iterator[AbstractDatabase]:
     """Commit on exit, roll back on exception. Nesting raises `RuntimeError`."""
     if self._conn is not None: raise RuntimeError("Transaction already active")
-    conn = self.conn()
+    try: conn = self.conn()
+    except Exception as e: self._err("connect", e)
     cur = None
     try:
       cur = conn.cursor()
       self._conn, self._cur = conn, cur
       yield self
-      conn.commit()
+      try: conn.commit()
+      except Exception as e: self._err("commit", e)
     except Exception:
-      conn.rollback()
+      try: conn.rollback()
+      except Exception: pass # the server is gone, and the first error says more
       raise
     finally:
       self._conn = None
@@ -153,6 +156,7 @@ class AbstractDatabase(DatabaseCore, ABC):
     """Fetch all rows as lists, parsing the column indices listed in `json`."""
     sql = self._sql(sql)
     p = self._params(params)
+    if self.debug: self._debug("get_rows", sql, p)
     try:
       with self._scope() as (_, cur, __):
         cur.execute(sql, p)
@@ -174,6 +178,7 @@ class AbstractDatabase(DatabaseCore, ABC):
     """Fetch all rows as dicts, `cols` overriding cursor names, `json` naming JSON columns."""
     sql = self._sql(sql)
     p = self._params(params)
+    if self.debug: self._debug("get_dicts", sql, p)
     try:
       with self._scope() as (_, cur, __):
         cur.execute(sql, p)
@@ -259,6 +264,7 @@ class AbstractDatabase(DatabaseCore, ABC):
   ) -> list[dict[str, Any]]:
     """
     Query builder, `**where` being `column=value` conditions joined with AND.
+    A `None` matches no row, as `= NULL` in SQL: ask for empty ones with `IS NULL` in `get_dicts`.
 
     `order` is raw SQL appended after ORDER BY, never place user input there.
     """

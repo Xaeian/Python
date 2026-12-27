@@ -6,7 +6,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Self
 from .common import DatabaseCore
 from .errors import DatabaseError
 from .utils import (
@@ -65,7 +65,7 @@ class AbstractAsyncDatabase(DatabaseCore, ABC):
     raise NotImplementedError
 
   def _connect(self):
-    """One call's connection outside a transaction; SQLite adds a rollback when the call fails."""
+    """The connection of one call or one transaction; SQLite adds a rollback when it fails."""
     return self._exclusive()
 
   @abstractmethod
@@ -114,18 +114,25 @@ class AbstractAsyncDatabase(DatabaseCore, ABC):
     A `_begin` that raises therefore strands neither the token nor the connection.
     """
     if self.in_transaction(): raise RuntimeError("Transaction already active")
-    async with self._exclusive() as conn:
-      tx = await self._begin(conn)
-      token = self._tx.set(conn)
-      try:
-        yield self
-      except BaseException: # cancellation is not an Exception, and it must still roll back
-        await tx.rollback()
-        raise
-      else:
-        await tx.commit()
-      finally:
-        self._tx.reset(token)
+    op = "connect" # the step a driver error would come from, none while the caller's block runs
+    try:
+      async with self._connect() as conn:
+        tx = await self._begin(conn)
+        token = self._tx.set(conn)
+        try:
+          op = ""
+          yield self
+          op = "commit"
+          await tx.commit()
+        except BaseException: # cancellation is not an Exception, and it must still roll back
+          try: await tx.rollback()
+          except Exception: pass # the server is gone, and the first error says more
+          raise
+        finally:
+          self._tx.reset(token)
+    except Exception as e:
+      if op: self._err(op, e)
+      raise
 
   #-------------------------------------------------------------------------------------- Lifecycle
 
@@ -147,7 +154,7 @@ class AbstractAsyncDatabase(DatabaseCore, ABC):
     """Close connection pool or persistent connection."""
     pass
 
-  async def __aenter__(self) -> AbstractAsyncDatabase:
+  async def __aenter__(self) -> Self:
     await self.start()
     return self
 
@@ -328,6 +335,7 @@ class AbstractAsyncDatabase(DatabaseCore, ABC):
   ) -> list[dict[str, Any]]:
     """
     Query builder, `**where` being `column=value` conditions joined with AND.
+    A `None` matches no row, as `= NULL` in SQL: ask for empty ones with `IS NULL` in `get_dicts`.
 
     `order` is raw SQL appended after ORDER BY, never place user input there.
     """

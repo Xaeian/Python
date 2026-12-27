@@ -73,15 +73,16 @@ class PostgresDatabase(AbstractDatabase):
     import psycopg2
     name = name or self.db_name
     if not name: return False
-    conn = self._admin_conn()
+    conn = None
     try:
+      conn = self._admin_conn()
       cur = conn.cursor()
       cur.execute("SELECT 1 FROM pg_database WHERE datname=%s", (name,))
       return cur.fetchone() is not None
     except psycopg2.Error as e:
       self._err("has_database", e)
     finally:
-      conn.close()
+      if conn: conn.close()
 
   #----------------------------------------------------------------------------------------- Upsert
 

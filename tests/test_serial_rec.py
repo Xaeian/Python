@@ -101,6 +101,19 @@ def a_read_after_disconnect_says_not_connected(recorder):
   with pytest.raises(RuntimeError, match="Not connected"):
     rec.read()
 
+def a_failed_read_waits_out_the_timeout(monkeypatch):
+  """A pulled cable fails at once, and a loop would fill the log with it."""
+  class Pulled(FakePort):
+    def read(self, n): raise OSError("device gone")
+    readline = read
+  Pulled().plug(monkeypatch)
+  naps = []
+  monkeypatch.setattr(time, "sleep", naps.append)
+  port = SerialPort("FAKE", timeout=0.3, print_console=False)
+  port.connect()
+  assert port.read() is None and port.read_line() is None
+  assert naps == [0.3, 0.3]
+
 def values_split_across_chunks_still_match(recorder):
   rec, fake = recorder(chunks=[b"12.", b"5\n99", b".5\n"])
   rec.connect()

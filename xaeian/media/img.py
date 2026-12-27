@@ -47,6 +47,18 @@ def _flatten_rgb(img:Image.Image, bg:tuple=(255, 255, 255)) -> Image.Image:
     return base
   return img.convert("RGB") if img.mode != "RGB" else img
 
+def _upright(img:Image.Image) -> None:
+  """
+  Turn a photo as its EXIF says: a phone stores it lying down, and no output here keeps the tag.
+
+  A rotation that cannot be read leaves the photo as stored, a damaged picture still raises.
+  """
+  img.load()
+  try:
+    ImageOps.exif_transpose(img, in_place=True)
+  except Exception: # nothing to turn by, or turned already and only another tag is damaged
+    pass
+
 def _resize_max(
   img:Image.Image, max_px:int,
 ) -> tuple[Image.Image, tuple[int, int], tuple[int, int]]:
@@ -164,13 +176,13 @@ def img_scrub_metadata(src:str, dst:str|None=None, inplace:bool=False) -> str:
 
   Not lossless: JPEG output is re-encoded at quality 95,
   and only the first frame of a multi-frame file survives.
-  The EXIF orientation tag is dropped without being baked into the pixels,
-  so a photo that relied on it comes out sideways.
+  EXIF rotation is baked into the pixels, as the tag goes with the rest.
 
   `dst=None` → `-nometa` suffix beside the source, or the source itself when `inplace`.
   """
   src = require_file(src, "Image")
   image = Image.open(src)
+  _upright(image)
   # The raw pixel buffer: per-pixel tuples would cost seconds and gigabytes on a phone photo
   clean = Image.frombytes(image.mode, image.size, image.tobytes())
   if image.mode == "P":
@@ -210,6 +222,7 @@ def img_resize(
   """
   src = require_file(src, "Image")
   image = Image.open(src)
+  _upright(image)
   orig_w, orig_h = image.size
   if width and height:
     new_size = (width, height)
@@ -238,10 +251,11 @@ def img_convert(src:str, dst:str, quality:int=90) -> str:
   src = require_file(src, "Image")
   dst = os.path.abspath(dst)
   image = Image.open(src)
+  _upright(image)
   ext = os.path.splitext(dst)[1].lower()
   if ext in (".jpg", ".jpeg"):
-    if image.mode in ("RGBA", "P"):
-      image = image.convert("RGB")
+    if image.mode in ("RGBA", "LA", "P"):
+      image = _flatten_rgb(image)
     _save(image, dst, quality=quality)
   elif ext in (".webp", ".avif"):
     _save(image, dst, quality=quality)

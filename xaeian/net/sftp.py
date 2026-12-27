@@ -205,9 +205,10 @@ class SFTP:
       if self.log:
         self.log.inf(f"connected {c.TURQUS}{self.host}{c.END} user:{c.VIOLET}{self.user}{c.END}")
     except paramiko.BadHostKeyException as e:
+      entry = self.host if self.port == 22 else f"{self.host} -p {self.port}"
       raise ConnectionError(
         f"SFTP host key changed on {c.TURQUS}{self.host}{c.END} | {e} | "
-        f"Rebuilt on purpose? Drop the old key with: {fmt_cmd(f'xn host {self.host} --drop')}",
+        f"Rebuilt on purpose? Drop the old key with: {fmt_cmd(f'xn host {entry} --drop')}",
       ) from e
     except Exception as e:
       raise ConnectionError(

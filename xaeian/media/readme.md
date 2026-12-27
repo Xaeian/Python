@@ -50,7 +50,7 @@ from xaeian.media.img import *
 
 img_compress(src, dst=None, max_px=1920, format="keep", quality=80,
   target_kB=None, recursive=True, inplace=False)
-img_resize(src, dst=None, width=None, height=None, scale=None, quality=90)
+img_resize(src, dst=None, width=None, height=None, scale=None, inplace=False)
 img_convert("photo.png", "photo.webp", quality=90)
 img_scrub_metadata(src, dst=None, inplace=False)
 ```
@@ -102,7 +102,7 @@ xn meta photo.jpg -i            # strip EXIF in-place
 
 xn ico logo.png                   # auto sizes → logo.ico
 xn ico logo.png -o favicon.ico    # custom output
-xn ico logo.svg --sizes 16,32,48  # specific sizes only
+xn ico logo.png --sizes 16,32,48  # specific sizes only
 xn ico photo.jpg --fit crop       # center-crop to square
 xn ico logo.png --upscale         # include sizes > source
 ```

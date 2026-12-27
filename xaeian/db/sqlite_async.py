@@ -60,7 +60,7 @@ class SqliteAsyncDatabase(AbstractAsyncDatabase):
 
   @asynccontextmanager
   async def _connect(self):
-    """One call's connection, rolled back if the call fails."""
+    """The connection of one call or one transaction, rolled back if it fails."""
     async with self._exclusive() as conn:
       try:
         yield conn
@@ -72,11 +72,15 @@ class SqliteAsyncDatabase(AbstractAsyncDatabase):
   async def start(self) -> None:
     """Open persistent connection and set pragmas: WAL for file databases, a busy timeout."""
     if self._persistent: return
-    self._persistent = await self.conn()
-    if self.db_name != ":memory:":
-      await self._persistent.execute("PRAGMA journal_mode=WAL")
-      await self._persistent.execute("PRAGMA synchronous=NORMAL")
-    await self._persistent.execute("PRAGMA busy_timeout=5000")
+    try:
+      self._persistent = await self.conn()
+      if self.db_name != ":memory:":
+        await self._persistent.execute("PRAGMA journal_mode=WAL")
+        await self._persistent.execute("PRAGMA synchronous=NORMAL")
+      await self._persistent.execute("PRAGMA busy_timeout=5000")
+    except Exception as e:
+      await self.close() # the thread of an open connection would keep the program from ending
+      self._err("connect", e)
 
   async def close(self) -> None:
     """Close persistent connection."""

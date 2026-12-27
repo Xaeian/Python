@@ -9,7 +9,7 @@ which only root can read.
 
 import os, sys, re, subprocess, platform
 from typing import Any
-from ..files import JSON
+from ..files import JSON, PATH
 from ..log import Print
 from ..colors import grey, fmt_count, fmt_path
 from .args import make_parser, add_help
@@ -137,9 +137,10 @@ def main() -> None:
     has_pw = sum(1 for n in networks if n["password"])
     p.ok(f"Found {fmt_count(len(networks), 'network')}, {fmt_count(has_pw, 'password')}")
   if args.output:
-    JSON.save_pretty(args.output, networks)
-    os.chmod(args.output, 0o600) # POSIX only: on Windows the directory ACL is the protection
-    p.ok(f"Saved {fmt_path(args.output)}")
+    path = PATH.ensure_suffix(args.output, ".json") # the name `JSON` saves under
+    JSON.save_pretty(path, networks)
+    os.chmod(path, 0o600) # POSIX only: on Windows the directory ACL is the protection
+    p.ok(f"Saved {fmt_path(path)}")
     p.wrn("The file holds passwords in plain text")
 
 if __name__ == "__main__":

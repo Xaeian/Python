@@ -1,10 +1,14 @@
 # Changes `xaeian`
 
-## `1.2.5` Plot
+## `1.2.5` Plot & fixes
 
 - Fix: `xn plot` reads CSV files as loggers and spreadsheets save them
 - Fix: `plot` draws and zooms a million samples at once
 - Fix: `plot.columns` keeps `phase_A`, `phase_B`, `phase_C` as names
+- Fix: a PDF carries no pages left out of it, a KiCad ZIP no earlier BOM or ZIP
+- Fix: `transaction` and `start` in `db` raise `DatabaseError`, as queries do
+- Fix: `S3.sync_pull(delete=True)` keeps local files when nothing is under the prefix
+- Fix: `sort_by` keeps `None` last in a key of several columns
 
 ## `1.2.4` Logs
 

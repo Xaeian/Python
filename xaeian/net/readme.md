@@ -162,6 +162,7 @@ A same-size edit is caught here, where FTP without MFMT calls it unchanged.
 A multipart object's ETag digests the part digests, which no client can reproduce, so those fall back to size alone.
 
 `sync_pull` needs no guard against a partial listing: a listing that fails raises rather than coming back short, and one short of a page carries the token to the next.
+It refuses to `delete` when nothing is found under the prefix: a mistyped one lists just as an empty one does.
 
 ### What an object store does differently
 

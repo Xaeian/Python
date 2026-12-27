@@ -37,7 +37,7 @@ JSON.load("config")                    # → dict
 JSON.format({"port": 8080})            # → '{"port":8080}', as `save` writes it
 JSON.parse('{"port":8080}')            # → {"port": 8080}
 JSON.load("missing", otherwise={})     # → {} if not found
-JSON.save_pretty("config", cfg)        # indented, sorted (configs)
+JSON.save_pretty("config", cfg)        # indented, for a person to edit
 JSON.save_smart("data", measurements)  # compact arrays inline (machine state)
 ```
 

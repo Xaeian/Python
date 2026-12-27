@@ -9,7 +9,7 @@ and the class's contract: it narrates through its own `log`
 and raises instead of ending the host process.
 """
 
-import io
+import io, zipfile
 import pytest
 
 pytest.importorskip("sexpdata", reason="eda needs the [eda] extra")
@@ -123,6 +123,38 @@ def a_failed_cli_call_raises_instead_of_exiting(board, monkeypatch):
   with pytest.raises(RuntimeError, match="kicad-cli failed"):
     kc._execute(["kicad-cli", "pcb", "export"])
   assert "boom" in buf.getvalue()
+
+#------------------------------------------------------------------------------------ what goes out
+
+def a_bom_with_nothing_to_order_takes_the_last_one_along(board, tmp_path):
+  """The file of an earlier revision would go out in the production ZIP."""
+  kc, _ = board
+  bom = tmp_path / "produce" / "board-jlcpcb-bom.csv"
+  part = {"Manufacturer": "Yageo", "Code": "RC0603", "Count": 1, "Reference": "R1"}
+  kc.has_sch, kc.components, kc.rows = True, [part], [part]
+  kc.bom("JLCPCB")
+  assert bom.exists()
+  kc.bom("JLCPCB", dnp_ref=["R1"])
+  assert not bom.exists()
+  kc.bom("JLCPCB")
+  kc.rows = [] # a revision with no `Code` left
+  kc.bom("JLCPCB")
+  assert not bom.exists()
+
+def a_bom_written_by_hand_stays_where_there_is_no_schematic(board, tmp_path):
+  kc, _ = board
+  bom = tmp_path / "produce" / "board-bom.csv"
+  bom.write_text("by hand", encoding="utf-8")
+  kc.bom()
+  assert bom.read_text(encoding="utf-8") == "by hand"
+
+def a_release_zip_leaves_out_the_ones_before_it(board, tmp_path):
+  kc, _ = board
+  (tmp_path / "produce" / "board-bom.csv").write_text("Code", encoding="utf-8")
+  for version in ("1.0", "1.1", "1.1"):
+    kc.zip_prod(version)
+    with zipfile.ZipFile(tmp_path / "produce" / f"board-produce-{version}.zip") as archive:
+      assert archive.namelist() == ["board-bom.csv"]
 
 #------------------------------------------------------------------------------ rotation by package
 
